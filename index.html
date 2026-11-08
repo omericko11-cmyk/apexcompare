@@ -5,17 +5,42 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Car & Car Parts Comparison</title>
     <meta name="description" content="Compare 40+ performance cars and aftermarket parts with lap times and aerodynamic downforce metrics, build custom tuned vehicles with live dyno physics, and automatically fetch OEM photos via the CarImagery API in a red and white theme." />
+    <meta name="theme-color" content="#dc2626" />
     <meta property="og:title" content="Car & Car Parts Comparison" />
     <meta property="og:description" content="Compare 40+ performance cars and aftermarket parts with lap times and aerodynamic downforce metrics, build custom tuned vehicles with live dyno physics, and automatically fetch OEM photos via the CarImagery API in a red and white theme." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    
+    <!-- Structured Data (JSON-LD) for Semantic HTML5 -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "Car & Car Parts Comparison",
+      "applicationCategory": "AutomotiveApplication",
+      "operatingSystem": "All",
+      "browserRequirements": "Requires JavaScript and HTML5 support",
+      "description": "Compare 40+ performance cars and aftermarket parts with lap times and aerodynamic downforce metrics, build custom tuned vehicles with live dyno physics, and automatically fetch OEM photos via the CarImagery API in a red and white theme."
+    }
+    </script>
+
+    <!-- Google Fonts: Barlow Condensed & Outfit & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   </head>
   <body class="bg-zinc-50 text-zinc-900 selection:bg-red-600 selection:text-white antialiased">
+    <!-- Non-JavaScript Semantic Fallback -->
+    <noscript>
+      <div style="padding: 2rem; background: #09090b; color: #f4f4f5; font-family: 'Outfit', sans-serif; text-align: center;">
+        <h1 style="color: #ef4444; font-size: 1.5rem; text-transform: uppercase;">ApexCompare GT Studio</h1>
+        <p style="margin-top: 0.5rem; color: #a1a1aa;">Please enable JavaScript in your browser to experience the real-time automotive performance benchmarking matrix, 1/4 mile drag strip simulator, and CarImagery OEM photos.</p>
+      </div>
+    </noscript>
+
+    <!-- Application Root Shell -->
     <div id="root"></div>
+
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

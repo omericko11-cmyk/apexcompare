@@ -1,8 +1,8 @@
 import React from 'react';
 import { UnitSystem } from '../types';
-import { Gauge, Wrench, Plus, RefreshCw, Car as CarIcon, Sparkles, Database, Moon, Sun } from 'lucide-react';
+import { Gauge, Wrench, Plus, RefreshCw, Car as CarIcon, Sparkles, Database, Moon, Sun, Code2 } from 'lucide-react';
 
-export type NavTab = 'cars' | 'parts' | 'ymm' | 'build';
+export type NavTab = 'cars' | 'parts' | 'ymm' | 'build' | 'html';
 
 interface NavbarProps {
   activeTab: NavTab;
@@ -123,6 +123,19 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <Sparkles className="w-4 h-4 text-amber-400" />
               <span>Build Your Own</span>
+            </button>
+
+            <button
+              id="tab-html-btn"
+              onClick={() => onTabChange('html')}
+              className={`flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
+                activeTab === 'html'
+                  ? 'bg-red-600 text-white shadow-xs'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60'
+              }`}
+            >
+              <Code2 className="w-4 h-4 text-emerald-400" />
+              <span>HTML & JS Studio</span>
             </button>
           </div>
 

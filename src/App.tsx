@@ -7,6 +7,7 @@ import { CarComparisonView } from './components/CarComparisonView';
 import { PartComparisonView } from './components/PartComparisonView';
 import { BuildYourOwnView } from './components/BuildYourOwnView';
 import { YmmCatalogView } from './components/YmmCatalogView';
+import { HtmlJsStudioView } from './components/HtmlJsStudioView';
 import { CarSelectorModal } from './components/CarSelectorModal';
 import { PartSelectorModal } from './components/PartSelectorModal';
 import { AddCarModal } from './components/AddCarModal';
@@ -551,8 +552,10 @@ export default function App() {
                   <>Compare <span className="text-red-600">Aftermarket Performance Parts</span></>
                 ) : activeTab === 'ymm' ? (
                   <>Year-Make-Model <span className="text-red-600">Cascading Parts Finder</span></>
-                ) : (
+                ) : activeTab === 'build' ? (
                   <>Build Your Own <span className="text-red-600">Custom Tuned Vehicle</span></>
+                ) : (
+                  <>HTML, CSS & JavaScript <span className="text-red-600">Standalone Studio</span></>
                 )}
               </h1>
               <p className="text-zinc-600 dark:text-zinc-400 text-sm sm:text-base max-w-2xl mt-1">
@@ -562,7 +565,9 @@ export default function App() {
                   ? 'Evaluate aftermarket components by retail price, verified customer review metrics, durability ratings, build metallurgy, and real-world dyno gains.'
                   : activeTab === 'ymm'
                   ? 'Hierarchical YMM relational filtering across recent years (2024–2026), makes, consumer & EV models, trims, part categories, and stock photo CDN queries.'
-                  : 'Select a factory base chassis, install performance exhausts, forged wheels, wings, turbos and coilovers, and view live physics and budget recalculations.'}
+                  : activeTab === 'build'
+                  ? 'Select a factory base chassis, install performance exhausts, forged wheels, wings, turbos and coilovers, and view live physics and budget recalculations.'
+                  : 'Pure semantic HTML5 markup, responsive CSS styling, and dynamic vanilla JavaScript engine with 0 external dependencies and live browser sandbox.'}
               </p>
 
               {/* CarImagery API Automatic Load Status Indicator */}
@@ -669,6 +674,14 @@ export default function App() {
             onOpenAddCustomCar={() => setIsAddCarOpen(true)}
             selectedBaseCarId={buildBaseCarId}
             onSelectBaseCarId={(id) => setBuildBaseCarId(id)}
+          />
+        )}
+
+        {activeTab === 'html' && (
+          <HtmlJsStudioView
+            currentCars={allCars}
+            unitSystem={unitSystem}
+            isDarkMode={isDarkMode}
           />
         )}
 

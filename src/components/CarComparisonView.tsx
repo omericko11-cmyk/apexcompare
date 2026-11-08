@@ -276,13 +276,13 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
       </div>
 
       {/* Main Car Cards Header Row */}
-      <div className={`grid gap-4 ${
+      <section aria-label="Vehicle Slots" className={`grid gap-4 ${
         selectedCars.length === 2 ? 'grid-cols-1 md:grid-cols-2' : 
         selectedCars.length === 3 ? 'grid-cols-1 md:grid-cols-3' : 
         'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
       }`}>
         {selectedCars.map((car, idx) => (
-          <div
+          <article
             key={idx}
             id={`car-slot-${idx}`}
             className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xs overflow-hidden flex flex-col justify-between relative transition-all"
@@ -290,7 +290,7 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
             {car ? (
               <div>
                 {/* Vehicle Image Container */}
-                <div className="relative aspect-[16/10] sm:h-52 bg-zinc-100 dark:bg-zinc-800 overflow-hidden group">
+                <figure className="relative aspect-[16/10] sm:h-52 bg-zinc-100 dark:bg-zinc-800 overflow-hidden group m-0">
                   <img
                     src={car.imageUrl}
                     alt={`${car.make} ${car.model}`}
@@ -348,7 +348,7 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
                   >
                     <X className="w-4 h-4" />
                   </button>
-                </div>
+                </figure>
 
                 {/* Main Specs Quick Banner */}
                 <div className="p-4 border-b border-zinc-100 dark:border-zinc-800">
@@ -455,9 +455,9 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
                 </button>
               </div>
             )}
-          </div>
+          </article>
         ))}
-      </div>
+      </section>
 
       {/* Drag Race Simulation Spotlight Mode */}
       {viewMode === 'drag' && (

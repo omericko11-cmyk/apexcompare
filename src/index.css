@@ -3,6 +3,14 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  :root {
+    --color-racing-red: #dc2626;
+    --color-racing-crimson: #991b1b;
+    --color-racing-amber: #f59e0b;
+    --color-racing-dark: #09090b;
+    --color-racing-card: #18181b;
+  }
+
   html.dark {
     color-scheme: dark;
     background-color: #09090b;
@@ -65,3 +73,17 @@
   background: #52525b;
 }
 
+/* Print styles for exportable spec sheets */
+@media print {
+  header, nav, button, .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .table-wrapper {
+    box-shadow: none !important;
+    border: 1px solid #ccc !important;
+  }
+}

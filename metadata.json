@@ -1,0 +1,6 @@
+{
+  "name": "Car & Car Parts Comparison",
+  "description": "Compare 40+ performance cars and aftermarket parts with lap times and aerodynamic downforce metrics, build custom tuned vehicles with live dyno physics, and automatically fetch OEM photos via the CarImagery API in a red and white theme.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

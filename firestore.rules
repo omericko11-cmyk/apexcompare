@@ -1,0 +1,699 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global Safety Net (Default Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Hardened Global Primitives
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function hasParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNumber(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isValidStringList(arr, minLen, maxLen) {
+      return arr is list
+        && arr.size() >= minLen
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128));
+    }
+
+    function isValidCarCategory(cat) {
+      return cat in [
+        'Supercar',
+        'Sports Car',
+        'Hypercar',
+        'Muscle',
+        'Performance Sedan',
+        'Hot Hatch',
+        'Electric/EV',
+        'Track Special'
+      ];
+    }
+
+    function isValidDrivetrain(dt) {
+      return dt in ['AWD', 'RWD', 'FWD'];
+    }
+
+    // =========================================================================
+    // Standalone Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'unitSystem',
+          'activeCarIds',
+          'activePartIds',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'unitSystem',
+          'activeCarIds',
+          'activePartIds',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidString(data.displayName, 0, 120)
+        && isValidString(data.email, 0, 254)
+        && isValidString(data.photoURL, 0, 500)
+        && data.unitSystem in ['metric', 'imperial']
+        && isValidStringList(data.activeCarIds, 0, 4)
+        && isValidStringList(data.activePartIds, 0, 4)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCarCoreFields(data) {
+      return isValidId(data.id)
+        && isValidString(data.make, 1, 80)
+        && isValidString(data.model, 1, 120)
+        && isValidNumber(data.year, 1900, 2100)
+        && isValidString(data.trim, 0, 120)
+        && isValidCarCategory(data.category)
+        && isValidNumber(data.price, 0, 100000000)
+        && isValidNumber(data.hp, 0, 10000)
+        && isValidNumber(data.torque, 0, 10000)
+        && isValidNumber(data.maxSpeed, 0, 500)
+        && isValidNumber(data.weight, 0, 20000)
+        && isValidNumber(data.acceleration060, 0, 30)
+        && isValidNumber(data.quarterMile, 0, 40)
+        && isValidString(data.engine, 0, 160)
+        && isValidDrivetrain(data.drivetrain)
+        && isValidString(data.transmission, 0, 120)
+        && isValidString(data.fuelEconomy, 0, 60)
+        && isValidNumber(data.brakingDistance600, 0, 400)
+        && isValidString(data.lapTime, 0, 30)
+        && isValidNumber(data.lapTimeSeconds, 0, 2000)
+        && isValidNumber(data.downforce, 0, 10000)
+        && (!('downforceSpeedMph' in data) || isValidNumber(data.downforceSpeedMph, 0, 400))
+        && isValidNumber(data.cargoCapacity, 0, 200)
+        && isValidString(data.warranty, 0, 120)
+        && isValidString(data.imageUrl, 0, 2000)
+        && (!('badge' in data) || isValidString(data.badge, 0, 80))
+        && isValidString(data.description, 0, 1000)
+        && (!('isAiGenerated' in data) || data.isAiGenerated is bool);
+    }
+
+    function isValidUserCar(data, carId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'make',
+          'model',
+          'year',
+          'trim',
+          'category',
+          'price',
+          'hp',
+          'torque',
+          'maxSpeed',
+          'weight',
+          'acceleration060',
+          'quarterMile',
+          'engine',
+          'drivetrain',
+          'transmission',
+          'fuelEconomy',
+          'brakingDistance600',
+          'lapTime',
+          'lapTimeSeconds',
+          'downforce',
+          'cargoCapacity',
+          'warranty',
+          'imageUrl',
+          'description',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'make',
+          'model',
+          'year',
+          'trim',
+          'category',
+          'price',
+          'hp',
+          'torque',
+          'maxSpeed',
+          'weight',
+          'acceleration060',
+          'quarterMile',
+          'engine',
+          'drivetrain',
+          'transmission',
+          'fuelEconomy',
+          'brakingDistance600',
+          'lapTime',
+          'lapTimeSeconds',
+          'downforce',
+          'downforceSpeedMph',
+          'cargoCapacity',
+          'warranty',
+          'imageUrl',
+          'badge',
+          'description',
+          'isAiGenerated',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.id == carId
+        && isValidCarCoreFields(data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTunedCarSnapshot(car) {
+      return car is map
+        && car.keys().hasAll([
+          'id',
+          'make',
+          'model',
+          'year',
+          'trim',
+          'category',
+          'price',
+          'hp',
+          'torque',
+          'maxSpeed',
+          'weight',
+          'acceleration060',
+          'quarterMile',
+          'engine',
+          'drivetrain',
+          'transmission',
+          'fuelEconomy',
+          'brakingDistance600',
+          'lapTime',
+          'lapTimeSeconds',
+          'downforce',
+          'cargoCapacity',
+          'warranty',
+          'imageUrl',
+          'description'
+        ])
+        && car.keys().hasOnly([
+          'id',
+          'make',
+          'model',
+          'year',
+          'trim',
+          'category',
+          'price',
+          'hp',
+          'torque',
+          'maxSpeed',
+          'weight',
+          'acceleration060',
+          'quarterMile',
+          'engine',
+          'drivetrain',
+          'transmission',
+          'fuelEconomy',
+          'brakingDistance600',
+          'lapTime',
+          'lapTimeSeconds',
+          'downforce',
+          'downforceSpeedMph',
+          'cargoCapacity',
+          'warranty',
+          'imageUrl',
+          'badge',
+          'description',
+          'isAiGenerated'
+        ])
+        && isValidCarCoreFields(car);
+    }
+
+    function isValidSavedBuild(data, buildId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'buildName',
+          'baseCarId',
+          'baseCarName',
+          'installedUpgradeIds',
+          'includeLabor',
+          'partsCost',
+          'laborCost',
+          'totalCost',
+          'createdAtLabel',
+          'tunedCar',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'buildName',
+          'baseCarId',
+          'baseCarName',
+          'installedUpgradeIds',
+          'includeLabor',
+          'partsCost',
+          'laborCost',
+          'totalCost',
+          'createdAtLabel',
+          'tunedCar',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.id)
+        && data.id == buildId
+        && isValidString(data.buildName, 1, 120)
+        && isValidId(data.baseCarId)
+        && isValidString(data.baseCarName, 1, 160)
+        && isValidStringList(data.installedUpgradeIds, 0, 40)
+        && data.includeLabor is bool
+        && isValidNumber(data.partsCost, 0, 10000000)
+        && isValidNumber(data.laborCost, 0, 1000000)
+        && isValidNumber(data.totalCost, 0, 100000000)
+        && isValidString(data.createdAtLabel, 0, 40)
+        && isValidTunedCarSnapshot(data.tunedCar)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedSetup(data, setupId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'title',
+          'description',
+          'carIds',
+          'createdAtLabel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'title',
+          'description',
+          'carIds',
+          'createdAtLabel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.id)
+        && data.id == setupId
+        && isValidString(data.title, 1, 140)
+        && isValidString(data.description, 0, 300)
+        && isValidStringList(data.carIds, 1, 4)
+        && isValidString(data.createdAtLabel, 0, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserCustomPart(data, partId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'name',
+          'category',
+          'brand',
+          'partNumber',
+          'price',
+          'imageUrl',
+          'overallRating',
+          'reviewCount',
+          'verifiedBuyerScore',
+          'durabilityScore',
+          'buildMaterial',
+          'warranty',
+          'easeOfInstallation',
+          'performanceGain',
+          'noiseVibrationHarshness',
+          'qualityScore',
+          'compatibleVehicles',
+          'description',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'name',
+          'category',
+          'brand',
+          'partNumber',
+          'price',
+          'imageUrl',
+          'overallRating',
+          'reviewCount',
+          'verifiedBuyerScore',
+          'durabilityScore',
+          'buildMaterial',
+          'warranty',
+          'easeOfInstallation',
+          'performanceGain',
+          'noiseVibrationHarshness',
+          'qualityScore',
+          'compatibleVehicles',
+          'description',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.id)
+        && data.id == partId
+        && isValidString(data.name, 1, 140)
+        && isValidString(data.category, 1, 80)
+        && isValidString(data.brand, 1, 80)
+        && isValidString(data.partNumber, 0, 80)
+        && isValidNumber(data.price, 0, 1000000)
+        && isValidString(data.imageUrl, 0, 2000)
+        && isValidNumber(data.overallRating, 0, 5)
+        && isValidNumber(data.reviewCount, 0, 1000000)
+        && isValidNumber(data.verifiedBuyerScore, 0, 100)
+        && isValidNumber(data.durabilityScore, 0, 10)
+        && isValidString(data.buildMaterial, 0, 140)
+        && isValidString(data.warranty, 0, 120)
+        && isValidString(data.easeOfInstallation, 0, 60)
+        && isValidString(data.performanceGain, 0, 160)
+        && isValidString(data.noiseVibrationHarshness, 0, 60)
+        && isValidNumber(data.qualityScore, 0, 100)
+        && isValidStringList(data.compatibleVehicles, 0, 20)
+        && isValidString(data.description, 0, 800)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection 1: /users/{userId} (PII Owner-Isolated Root Profile)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update workspace preferences and profile display info
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'email',
+            'photoURL',
+            'unitSystem',
+            'activeCarIds',
+            'activePartIds',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedOwner(userId);
+
+      // =======================================================================
+      // Collection 2: /users/{userId}/customCars/{carId}
+      // =======================================================================
+      match /customCars/{carId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(carId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(carId)
+          && isValidUserCar(incoming(), carId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(carId)
+          && isValidUserCar(incoming(), carId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && (
+            // Action: Update vehicle image URL or specifications
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'make',
+              'model',
+              'year',
+              'trim',
+              'category',
+              'price',
+              'hp',
+              'torque',
+              'maxSpeed',
+              'weight',
+              'acceleration060',
+              'quarterMile',
+              'engine',
+              'drivetrain',
+              'transmission',
+              'fuelEconomy',
+              'brakingDistance600',
+              'lapTime',
+              'lapTimeSeconds',
+              'downforce',
+              'downforceSpeedMph',
+              'cargoCapacity',
+              'warranty',
+              'imageUrl',
+              'badge',
+              'description',
+              'isAiGenerated',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(carId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+      }
+
+      // =======================================================================
+      // Collection 3: /users/{userId}/savedBuilds/{buildId}
+      // =======================================================================
+      match /savedBuilds/{buildId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(buildId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(buildId)
+          && isValidSavedBuild(incoming(), buildId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(buildId)
+          && isValidSavedBuild(incoming(), buildId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && (
+            // Action: Update saved garage build configuration and tuned specs
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'buildName',
+              'baseCarId',
+              'baseCarName',
+              'installedUpgradeIds',
+              'includeLabor',
+              'partsCost',
+              'laborCost',
+              'totalCost',
+              'createdAtLabel',
+              'tunedCar',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(buildId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+      }
+
+      // =======================================================================
+      // Collection 4: /users/{userId}/savedSetups/{setupId}
+      // =======================================================================
+      match /savedSetups/{setupId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(setupId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(setupId)
+          && isValidSavedSetup(incoming(), setupId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(setupId)
+          && isValidSavedSetup(incoming(), setupId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && (
+            // Action: Rename or update saved car comparison setup
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'description',
+              'carIds',
+              'createdAtLabel',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(setupId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+      }
+
+      // =======================================================================
+      // Collection 5: /users/{userId}/customParts/{partId}
+      // =======================================================================
+      match /customParts/{partId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(partId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(partId)
+          && isValidUserCustomPart(incoming(), partId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(partId)
+          && isValidUserCustomPart(incoming(), partId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && (
+            // Action: Update custom component details
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'category',
+              'brand',
+              'partNumber',
+              'price',
+              'imageUrl',
+              'overallRating',
+              'reviewCount',
+              'verifiedBuyerScore',
+              'durabilityScore',
+              'buildMaterial',
+              'warranty',
+              'easeOfInstallation',
+              'performanceGain',
+              'noiseVibrationHarshness',
+              'qualityScore',
+              'compatibleVehicles',
+              'description',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(partId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+      }
+    }
+  }
+}

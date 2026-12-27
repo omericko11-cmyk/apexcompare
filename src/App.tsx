@@ -1,4 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { auth, googleProvider } from './firebase';
+import {
+  ensureUserProfile,
+  updateUserWorkspacePrefs,
+  loadAccountGarage,
+  upsertCustomCar,
+  deleteCustomCar,
+  upsertSavedBuild,
+  deleteSavedBuildFromCloud,
+  upsertSavedSetup,
+  deleteSavedSetupFromCloud,
+  upsertCustomPart
+} from './services/cloudGarageService';
 import { Car, CarPart, UnitSystem, SavedBuild, SavedMatchup, AftermarketUpgrade } from './types';
 import { INITIAL_CARS, CAR_PRESET_COMPARISONS } from './data/carsData';
 import { INITIAL_PARTS, PART_PRESET_COMPARISONS } from './data/partsData';
@@ -14,6 +28,7 @@ import { AddCarModal } from './components/AddCarModal';
 import { AddPartModal } from './components/AddPartModal';
 import { AiCarModal } from './components/AiCarModal';
 import { CarImageSettingsModal } from './components/CarImageSettingsModal';
+import { AccountGarageModal } from './components/AccountGarageModal';
 import { buildShareUrl, parseShareUrl, ShareBuildConfig } from './utils/shareState';
 import { 
   Car as CarIcon, 
@@ -35,6 +50,22 @@ import {
 } from 'lucide-react';
 
 const FLEET_DATA_VERSION = '2026-market-avg-v3';
+const BUILT_IN_CAR_IDS = new Set(INITIAL_CARS.map(c => c.id));
+const BUILT_IN_PART_IDS = new Set(INITIAL_PARTS.map(p => p.id));
+
+function loadHydratedParts(): CarPart[] {
+  try {
+    const raw = localStorage.getItem('apex_custom_parts');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const customOnly = parsed.filter((p: CarPart) => p && p.id && !BUILT_IN_PART_IDS.has(p.id));
+        return [...customOnly, ...INITIAL_PARTS];
+      }
+    }
+  } catch {}
+  return INITIAL_PARTS;
+}
 
 function withPhotoRev(car: Car): Car {
   if (car.imageUrl.startsWith('/cars/') && !car.imageUrl.includes('?v=')) {
@@ -86,7 +117,7 @@ export default function App() {
     }
     return hydrated;
   });
-  const [allParts, setAllParts] = useState<CarPart[]>(INITIAL_PARTS);
+  const [allParts, setAllParts] = useState<CarPart[]>(() => loadHydratedParts());
 
   // Default comparison slots hydrated from shared URL or latest fleet prices & photos
   const [selectedCars, setSelectedCars] = useState<(Car | null)[]>(() => {
@@ -174,11 +205,20 @@ export default function App() {
   const [aiTargetSlot, setAiTargetSlot] = useState<number | null>(null);
   const [isAddPartOpen, setIsAddPartOpen] = useState(false);
   const [isImageSettingsOpen, setIsImageSettingsOpen] = useState(false);
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [shareToast, setShareToast] = useState(false);
+
+  // Firebase Auth & Cloud Sync state
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+
   const [buildBaseCarId, setBuildBaseCarId] = useState<string | undefined>(
     initialShared?.buildBaseCarId
   );
-  const [sharedBuildState] = useState<SharedBuildPayload | null>(() => {
+  const [sharedBuildState, setSharedBuildState] = useState<SharedBuildPayload | null>(() => {
     if (!initialShared?.buildBaseCarId) return null;
     return {
       baseCarId: initialShared.buildBaseCarId,
@@ -237,6 +277,274 @@ export default function App() {
     const timer = setTimeout(() => setSyncToastMessage(null), 5000);
     return () => clearTimeout(timer);
   }, [initialShared]);
+
+  // Refs for fresh state inside auth & debounced sync effects
+  const cloudHydratedUidRef = useRef<string | null>(null);
+  const lastSyncedPrefsRef = useRef<string>('');
+  const allCarsRef = useRef(allCars);
+  allCarsRef.current = allCars;
+  const allPartsRef = useRef(allParts);
+  allPartsRef.current = allParts;
+  const selectedCarsRef = useRef(selectedCars);
+  selectedCarsRef.current = selectedCars;
+  const selectedPartsRef = useRef(selectedParts);
+  selectedPartsRef.current = selectedParts;
+  const savedBuildsRef = useRef(savedBuilds);
+  savedBuildsRef.current = savedBuilds;
+  const savedMatchupsRef = useRef(savedMatchups);
+  savedMatchupsRef.current = savedMatchups;
+  const unitSystemRef = useRef(unitSystem);
+  unitSystemRef.current = unitSystem;
+
+  // Derived user-created items (exclude built-in catalog)
+  const userCustomCars = useMemo(
+    () => allCars.filter(c => !BUILT_IN_CAR_IDS.has(c.id)),
+    [allCars]
+  );
+  const userCustomParts = useMemo(
+    () => allParts.filter(p => !BUILT_IN_PART_IDS.has(p.id)),
+    [allParts]
+  );
+
+  // Helper to push a user-added/tuned car to Firestore when signed in
+  const persistCarToCloud = (car: Car) => {
+    if (!user || BUILT_IN_CAR_IDS.has(car.id)) return;
+    upsertCustomCar(user.uid, car).catch(err => {
+      console.warn('Cloud car sync skipped:', err);
+    });
+  };
+
+  // Subscribe to Firebase Auth & hydrate Cloud Garage on sign-in
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!active) return;
+      setUser(firebaseUser);
+      setAuthReady(true);
+      setAuthError(null);
+
+      if (!firebaseUser) {
+        cloudHydratedUidRef.current = null;
+        lastSyncedPrefsRef.current = '';
+        return;
+      }
+
+      setIsSyncingCloud(true);
+      try {
+        const currentCarIds = selectedCarsRef.current
+          .filter((c): c is Car => c !== null)
+          .map(c => c.id);
+        const currentPartIds = selectedPartsRef.current
+          .filter((p): p is CarPart => p !== null)
+          .map(p => p.id);
+
+        // 1. Ensure parent /users/{uid} doc exists before subcollection reads/writes
+        await ensureUserProfile(firebaseUser, {
+          unitSystem: unitSystemRef.current,
+          activeCarIds: currentCarIds,
+          activePartIds: currentPartIds
+        });
+
+        // 2. Load cloud collections
+        const snapshot = await loadAccountGarage(firebaseUser.uid);
+        if (!active) return;
+
+        // 3. Merge cloud custom cars with local cars
+        const cloudCarIds = new Set(snapshot.customCars.map(c => c.id));
+        const localCustomCars = allCarsRef.current.filter(
+          c => !BUILT_IN_CAR_IDS.has(c.id) && !cloudCarIds.has(c.id)
+        );
+        const builtInCars = allCarsRef.current.filter(c => BUILT_IN_CAR_IDS.has(c.id));
+        const mergedCars = [...snapshot.customCars, ...localCustomCars, ...builtInCars];
+        setAllCars(mergedCars);
+        try {
+          localStorage.setItem('apex_all_cars', JSON.stringify(mergedCars));
+        } catch {}
+
+        // 4. Merge cloud custom parts with local parts
+        const cloudPartIds = new Set(snapshot.customParts.map(p => p.id));
+        const localCustomParts = allPartsRef.current.filter(
+          p => !BUILT_IN_PART_IDS.has(p.id) && !cloudPartIds.has(p.id)
+        );
+        const mergedCustomParts = [...snapshot.customParts, ...localCustomParts];
+        const mergedParts = [...mergedCustomParts, ...INITIAL_PARTS];
+        setAllParts(mergedParts);
+        try {
+          localStorage.setItem('apex_custom_parts', JSON.stringify(mergedCustomParts));
+        } catch {}
+
+        // 5. Merge cloud saved builds with local saved builds
+        const cloudBuildIds = new Set(snapshot.savedBuilds.map(b => b.id));
+        const localOnlyBuilds = savedBuildsRef.current.filter(b => !cloudBuildIds.has(b.id));
+        const mergedBuilds = [...snapshot.savedBuilds, ...localOnlyBuilds];
+        setSavedBuilds(mergedBuilds);
+        try {
+          localStorage.setItem('apex_saved_builds', JSON.stringify(mergedBuilds));
+        } catch {}
+
+        // 6. Merge cloud saved car setups with local matchups
+        const cloudSetupIds = new Set(snapshot.savedSetups.map(m => m.id));
+        const localOnlySetups = savedMatchupsRef.current.filter(m => !cloudSetupIds.has(m.id));
+        const mergedSetups = [...snapshot.savedSetups, ...localOnlySetups];
+        setSavedMatchups(mergedSetups);
+        try {
+          localStorage.setItem('apex_saved_matchups', JSON.stringify(mergedSetups));
+        } catch {}
+
+        // 7. Restore cloud workspace preferences unless user opened a direct shared link
+        let restoredUnit = unitSystemRef.current;
+        let restoredCarIds = currentCarIds;
+        let restoredPartIds = currentPartIds;
+
+        if (!initialShared && snapshot.profile) {
+          if (
+            snapshot.profile.unitSystem === 'imperial' ||
+            snapshot.profile.unitSystem === 'metric'
+          ) {
+            restoredUnit = snapshot.profile.unitSystem;
+            setUnitSystem(restoredUnit);
+            localStorage.setItem('apex_unit_system', restoredUnit);
+          }
+          if (snapshot.profile.activeCarIds.length > 0) {
+            const resolvedCars = snapshot.profile.activeCarIds
+              .map(id => mergedCars.find(c => c.id === id) || null)
+              .filter((c): c is Car => c !== null);
+            if (resolvedCars.length >= 2) {
+              setSelectedCars(resolvedCars);
+              restoredCarIds = resolvedCars.map(c => c.id);
+            } else if (resolvedCars.length === 1) {
+              setSelectedCars([resolvedCars[0], null]);
+              restoredCarIds = [resolvedCars[0].id];
+            }
+          }
+          if (snapshot.profile.activePartIds.length > 0) {
+            const resolvedParts = snapshot.profile.activePartIds
+              .map(id => mergedParts.find(p => p.id === id) || null)
+              .filter((p): p is CarPart => p !== null);
+            if (resolvedParts.length >= 2) {
+              setSelectedParts(resolvedParts);
+              restoredPartIds = resolvedParts.map(p => p.id);
+            } else if (resolvedParts.length === 1) {
+              setSelectedParts([resolvedParts[0], null]);
+              restoredPartIds = [resolvedParts[0].id];
+            }
+          }
+        }
+
+        // 8. Push any unsynced local-only items up to the user's cloud account (bounded)
+        const uploadTasks: Promise<unknown>[] = [
+          ...localCustomCars.slice(0, 20).map(c => upsertCustomCar(firebaseUser.uid, c)),
+          ...localOnlyBuilds.slice(0, 20).map(b => upsertSavedBuild(firebaseUser.uid, b)),
+          ...localOnlySetups.slice(0, 20).map(m => upsertSavedSetup(firebaseUser.uid, m)),
+          ...localCustomParts.slice(0, 20).map(p => upsertCustomPart(firebaseUser.uid, p))
+        ];
+        if (uploadTasks.length > 0) {
+          await Promise.allSettled(uploadTasks);
+        }
+
+        lastSyncedPrefsRef.current = JSON.stringify({
+          unitSystem: restoredUnit,
+          activeCarIds: restoredCarIds,
+          activePartIds: restoredPartIds
+        });
+        cloudHydratedUidRef.current = firebaseUser.uid;
+
+        const firstName = firebaseUser.displayName?.split(' ')[0] || 'Driver';
+        setSyncToastMessage(`Signed in as ${firstName} · Cloud Garage synced`);
+        setTimeout(() => setSyncToastMessage(null), 4000);
+      } catch (err) {
+        console.error('Failed to sync Cloud Garage:', err);
+        if (active) {
+          setAuthError('Could not load your Cloud Garage right now. Please try again.');
+        }
+      } finally {
+        if (active) setIsSyncingCloud(false);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [initialShared]);
+
+  // Debounced cloud sync of active workspace slots & unit preference (quota-efficient)
+  useEffect(() => {
+    if (!user || cloudHydratedUidRef.current !== user.uid) return;
+    const activeCarIds = selectedCars
+      .filter((c): c is Car => c !== null)
+      .map(c => c.id);
+    const activePartIds = selectedParts
+      .filter((p): p is CarPart => p !== null)
+      .map(p => p.id);
+    const sig = JSON.stringify({ unitSystem, activeCarIds, activePartIds });
+    if (sig === lastSyncedPrefsRef.current) return;
+
+    const timer = setTimeout(() => {
+      lastSyncedPrefsRef.current = sig;
+      updateUserWorkspacePrefs(user.uid, {
+        unitSystem,
+        activeCarIds,
+        activePartIds
+      }).catch(err => console.warn('Workspace preference sync skipped:', err));
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [user, unitSystem, selectedCars, selectedParts]);
+
+  const handleSignInWithGoogle = async () => {
+    setAuthError(null);
+    setIsSigningIn(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError(null);
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError('Popup was blocked by your browser. Please allow popups and try again.');
+      } else {
+        setAuthError('Google sign-in could not be completed. Please try again.');
+      }
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut(auth);
+      setSyncToastMessage('Signed out of Cloud Garage');
+      setTimeout(() => setSyncToastMessage(null), 3000);
+    } catch (err) {
+      console.error('Sign out failed:', err);
+    }
+  };
+
+  const handleSyncLocalToCloud = async () => {
+    if (!user) return;
+    setIsSyncingCloud(true);
+    try {
+      const activeCarIds = selectedCars.filter((c): c is Car => c !== null).map(c => c.id);
+      const activePartIds = selectedParts.filter((p): p is CarPart => p !== null).map(p => p.id);
+
+      await ensureUserProfile(user, { unitSystem, activeCarIds, activePartIds });
+      await Promise.allSettled([
+        updateUserWorkspacePrefs(user.uid, { unitSystem, activeCarIds, activePartIds }),
+        ...userCustomCars.slice(0, 40).map(c => upsertCustomCar(user.uid, c)),
+        ...savedBuilds.slice(0, 40).map(b => upsertSavedBuild(user.uid, b)),
+        ...savedMatchups.slice(0, 40).map(m => upsertSavedSetup(user.uid, m)),
+        ...userCustomParts.slice(0, 40).map(p => upsertCustomPart(user.uid, p))
+      ]);
+      setSyncToastMessage('Cloud Garage fully synced to your account');
+      setTimeout(() => setSyncToastMessage(null), 3500);
+    } catch (err) {
+      console.error('Manual cloud sync failed:', err);
+      setAuthError('Sync encountered an issue. Please try again.');
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
 
   // Automatically query CarImagery API upon loading the site & support manual refresh
   const runCarImagerySync = async (isManual = false) => {
@@ -432,7 +740,13 @@ export default function App() {
       console.warn('CarImagery registration fallback:', e);
     }
 
-    setAllCars(prev => [registeredCar, ...prev]);
+    setAllCars(prev => {
+      const next = [registeredCar, ...prev.filter(c => c.id !== registeredCar.id)];
+      try {
+        localStorage.setItem('apex_all_cars', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
     if (carSelectorSlot !== null) {
       setSelectedCars(prev => {
         const updated = [...prev];
@@ -443,8 +757,9 @@ export default function App() {
       setSelectedCars(prev => [registeredCar, ...prev.slice(1)]);
     }
 
+    persistCarToCloud(registeredCar);
     setCarImageryCount(prev => prev + 1);
-    setSyncToastMessage(`⚡ CarImagery API synced for ${registeredCar.year} ${registeredCar.make} ${registeredCar.model}!`);
+    setSyncToastMessage(`⚡ Added ${registeredCar.year} ${registeredCar.make} ${registeredCar.model}${user ? ' & synced to Cloud Garage' : ''}!`);
     setTimeout(() => setSyncToastMessage(null), 4000);
   };
 
@@ -481,19 +796,45 @@ export default function App() {
       });
     }
 
+    persistCarToCloud(car);
     setCarImageryCount(prev => prev + 1);
-    setSyncToastMessage(`✨ Added ${car.year} ${car.make} ${car.model} via Gemini AI!`);
+    setSyncToastMessage(`✨ Added ${car.year} ${car.make} ${car.model} via Gemini AI${user ? ' (saved to Cloud)' : ''}!`);
     setTimeout(() => setSyncToastMessage(null), 4500);
   };
 
   const handleAddCustomPart = (part: CarPart) => {
-    setAllParts([part, ...allParts]);
+    setAllParts(prev => {
+      const next = [part, ...prev.filter(p => p.id !== part.id)];
+      try {
+        const customOnly = next.filter(p => !BUILT_IN_PART_IDS.has(p.id));
+        localStorage.setItem('apex_custom_parts', JSON.stringify(customOnly));
+      } catch {}
+      return next;
+    });
     if (partSelectorSlot !== null) {
       const updated = [...selectedParts];
       updated[partSelectorSlot] = part;
       setSelectedParts(updated);
     } else {
       setSelectedParts([part, ...selectedParts.slice(1)]);
+    }
+    if (user && !BUILT_IN_PART_IDS.has(part.id)) {
+      upsertCustomPart(user.uid, part).catch(err => console.warn('Cloud part sync skipped:', err));
+    }
+  };
+
+  const handleDeleteUserCar = (carId: string) => {
+    if (BUILT_IN_CAR_IDS.has(carId)) return;
+    setAllCars(prev => {
+      const next = prev.filter(c => c.id !== carId);
+      try {
+        localStorage.setItem('apex_all_cars', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setSelectedCars(prev => prev.map(c => (c && c.id === carId ? null : c)));
+    if (user) {
+      deleteCustomCar(user.uid, carId).catch(err => console.warn('Cloud car delete skipped:', err));
     }
   };
 
@@ -508,6 +849,8 @@ export default function App() {
       return next;
     });
     
+    persistCarToCloud(tunedCar);
+
     // Replace slot 0 with tunedCar, keeping comparison alive
     const updated = [...selectedCars];
     updated[0] = tunedCar;
@@ -527,6 +870,7 @@ export default function App() {
       } catch {}
       return next;
     });
+    persistCarToCloud(tunedCar);
     setSelectedCars([stockCar, tunedCar]);
     setActiveTab('cars');
     setSyncToastMessage(`Loaded Stock vs. Tuned: ${stockCar.model}`);
@@ -534,7 +878,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Save custom build to localStorage Garage
+  // Save custom build to Garage (local + Cloud Account)
   const handleSaveBuild = (build: SavedBuild) => {
     setSavedBuilds(prev => {
       const next = [build, ...prev.filter(b => b.id !== build.id)];
@@ -551,7 +895,15 @@ export default function App() {
       } catch {}
       return next;
     });
-    setSyncToastMessage(`Saved "${build.buildName}" to your browser garage`);
+    if (user) {
+      upsertSavedBuild(user.uid, build).catch(err => console.warn('Cloud build sync skipped:', err));
+      persistCarToCloud(build.tunedCar);
+    }
+    setSyncToastMessage(
+      user
+        ? `Saved "${build.buildName}" to your Cloud Garage`
+        : `Saved "${build.buildName}" to your browser garage`
+    );
     setTimeout(() => setSyncToastMessage(null), 3500);
   };
 
@@ -563,16 +915,21 @@ export default function App() {
       } catch {}
       return next;
     });
+    if (user) {
+      deleteSavedBuildFromCloud(user.uid, buildId).catch(err =>
+        console.warn('Cloud build delete skipped:', err)
+      );
+    }
   };
 
-  // Save favorite car matchup to localStorage
+  // Save favorite car setup / matchup (local + Cloud Account)
   const handleSaveCurrentMatchup = (title: string) => {
     const active = selectedCars.filter((c): c is Car => c !== null);
-    if (active.length < 2) return;
+    if (active.length < 1) return;
     const newMatchup: SavedMatchup = {
       id: `matchup-${Date.now()}`,
       title: title || active.map(c => c.model).join(' vs '),
-      description: `${active.length} vehicles`,
+      description: `${active.length} ${active.length === 1 ? 'vehicle' : 'vehicles'}`,
       carIds: active.map(c => c.id),
       createdAt: new Date().toLocaleDateString()
     };
@@ -583,7 +940,16 @@ export default function App() {
       } catch {}
       return next;
     });
-    setSyncToastMessage(`Saved matchup "${newMatchup.title}"`);
+    if (user) {
+      upsertSavedSetup(user.uid, newMatchup).catch(err =>
+        console.warn('Cloud setup sync skipped:', err)
+      );
+    }
+    setSyncToastMessage(
+      user
+        ? `Saved setup "${newMatchup.title}" to your Cloud Account`
+        : `Saved matchup "${newMatchup.title}"`
+    );
     setTimeout(() => setSyncToastMessage(null), 3000);
   };
 
@@ -595,6 +961,11 @@ export default function App() {
       } catch {}
       return next;
     });
+    if (user) {
+      deleteSavedSetupFromCloud(user.uid, id).catch(err =>
+        console.warn('Cloud setup delete skipped:', err)
+      );
+    }
   };
 
   // YMM vehicle to car comparison bridge
@@ -607,6 +978,7 @@ export default function App() {
       return next;
     });
 
+    persistCarToCloud(car);
     setSelectedCars(prev => {
       const emptyIdx = prev.findIndex(c => c === null);
       if (emptyIdx !== -1) {
@@ -633,6 +1005,7 @@ export default function App() {
       return next;
     });
 
+    persistCarToCloud(car);
     setBuildBaseCarId(car.id);
     setActiveTab('build');
     setSyncToastMessage(`🔧 Loaded ${car.year} ${car.make} ${car.model} into Virtual Performance Garage!`);
@@ -650,6 +1023,7 @@ export default function App() {
       return next;
     });
 
+    persistCarToCloud(car);
     const boundUpgrades = upgrades.map(u => ({
       ...u,
       compatibleCarIds: [car.id]
@@ -673,19 +1047,30 @@ export default function App() {
 
   // Car image single update
   const handleUpdateCarImage = (carId: string, newImageUrl: string) => {
+    let updatedCarForCloud: Car | null = null;
     setAllCars(prev => {
-      const next = prev.map(c => c.id === carId ? { 
-        ...c, 
-        imageUrl: newImageUrl,
-        isCarImagerySynced: true,
-        carImagerySource: 'CarImagery API Gateway',
-        carImageryTimestamp: new Date().toLocaleTimeString()
-      } : c);
+      const next = prev.map(c => {
+        if (c.id === carId) {
+          const updated: Car = {
+            ...c,
+            imageUrl: newImageUrl,
+            isCarImagerySynced: true,
+            carImagerySource: 'CarImagery API Gateway',
+            carImageryTimestamp: new Date().toLocaleTimeString()
+          };
+          updatedCarForCloud = updated;
+          return updated;
+        }
+        return c;
+      });
       try {
         localStorage.setItem('apex_all_cars', JSON.stringify(next));
       } catch {}
       return next;
     });
+    if (updatedCarForCloud) {
+      persistCarToCloud(updatedCarForCloud);
+    }
     setSelectedCars(prev => prev.map(c => (c && c.id === carId) ? { 
       ...c, 
       imageUrl: newImageUrl,
@@ -792,6 +1177,8 @@ export default function App() {
         onResetToPresets={handleResetToDefaults}
         onOpenImageSettings={() => setIsImageSettingsOpen(true)}
         onOpenAiCarModal={() => handleOpenAiCarModal()}
+        user={user}
+        onOpenAccountModal={() => setIsAccountModalOpen(true)}
       />
 
       {/* Editorial Motorsport Hero Command Header */}
@@ -1089,6 +1476,66 @@ export default function App() {
         onUpdateCarImage={handleUpdateCarImage}
         onBatchUpdateCarImages={handleBatchUpdateCarImages}
         onResetAllCarImages={handleResetAllCarImages}
+      />
+
+      <AccountGarageModal
+        isOpen={isAccountModalOpen}
+        onClose={() => setIsAccountModalOpen(false)}
+        user={user}
+        authReady={authReady}
+        authError={authError}
+        isSigningIn={isSigningIn}
+        isSyncing={isSyncingCloud}
+        onSignInWithGoogle={handleSignInWithGoogle}
+        onSignOut={handleSignOut}
+        onSyncLocalToCloud={handleSyncLocalToCloud}
+        unitSystem={unitSystem}
+        userCustomCars={userCustomCars}
+        savedBuilds={savedBuilds}
+        savedMatchups={savedMatchups}
+        userCustomParts={userCustomParts}
+        activeCarsCount={selectedCars.filter(c => c !== null).length}
+        onLoadCarToComparison={(car) => {
+          setSelectedCars(prev => {
+            const emptyIdx = prev.findIndex(c => c === null);
+            if (emptyIdx !== -1) {
+              const updated = [...prev];
+              updated[emptyIdx] = car;
+              return updated;
+            }
+            return [car, ...prev.slice(1)];
+          });
+          setActiveTab('cars');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onDeleteUserCar={handleDeleteUserCar}
+        onOpenBuildInGarage={(build) => {
+          setBuildBaseCarId(build.baseCarId);
+          setSharedBuildState({
+            baseCarId: build.baseCarId,
+            upgradeIds: build.installedUpgradeIds,
+            buildName: build.buildName,
+            nonce: Date.now()
+          });
+          setActiveTab('build');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onCompareBuildStockVsTuned={(build) => {
+          const baseCar =
+            allCars.find(c => c.id === build.baseCarId) ||
+            allCars[0];
+          if (baseCar) {
+            handleCompareStockVsTuned(baseCar, build.tunedCar);
+          }
+        }}
+        onDeleteSavedBuild={handleDeleteSavedBuild}
+        onLoadSetup={(carIds) => {
+          handleLoadCarPreset(carIds);
+          setActiveTab('cars');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onSaveCurrentSetup={handleSaveCurrentMatchup}
+        onDeleteSetup={handleDeleteSavedMatchup}
       />
 
       {/* Footer */}

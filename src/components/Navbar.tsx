@@ -1,6 +1,7 @@
 import React from 'react';
+import { User } from 'firebase/auth';
 import { UnitSystem } from '../types';
-import { Gauge, Plus, Sparkles, Moon, Sun } from 'lucide-react';
+import { Gauge, Plus, Sparkles, Moon, Sun, UserCircle2 } from 'lucide-react';
 
 export type NavTab = 'cars' | 'parts' | 'ymm' | 'build' | 'html';
 
@@ -15,6 +16,8 @@ interface NavbarProps {
   onResetToPresets: () => void;
   onOpenImageSettings: () => void;
   onOpenAiCarModal?: () => void;
+  user?: User | null;
+  onOpenAccountModal?: () => void;
 }
 
 const NAV_ITEMS: { id: NavTab; label: string }[] = [
@@ -33,7 +36,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   isDarkMode,
   onToggleTheme,
   onOpenAddModal,
-  onOpenAiCarModal
+  onOpenAiCarModal,
+  user,
+  onOpenAccountModal
 }) => {
   return (
     <header className="sticky top-0 z-40 bg-white/92 dark:bg-zinc-950/92 backdrop-blur-xl border-b border-zinc-200/90 dark:border-zinc-800/90 shadow-2xs transition-colors">
@@ -135,6 +140,34 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span>AI Add Car</span>
               </button>
             ) : null}
+
+            {onOpenAccountModal && (
+              <button
+                id="navbar-account-btn"
+                type="button"
+                onClick={onOpenAccountModal}
+                className={`h-9 px-2.5 inline-flex items-center gap-2 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  user
+                    ? 'border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 hover:border-red-400 dark:hover:border-red-500/60 text-zinc-800 dark:text-zinc-100'
+                    : 'border-zinc-900 dark:border-zinc-200 bg-zinc-900 dark:bg-zinc-100 hover:bg-red-600 hover:border-red-600 dark:hover:bg-red-500 dark:hover:border-red-500 dark:hover:text-white text-white dark:text-zinc-900'
+                }`}
+                title={user ? `Cloud Garage: ${user.displayName || user.email}` : 'Sign in with Google to save cars, garages & setups'}
+              >
+                {user?.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || 'Account'}
+                    referrerPolicy="no-referrer"
+                    className="w-5 h-5 rounded-full object-cover"
+                  />
+                ) : (
+                  <UserCircle2 className="w-4 h-4 shrink-0" />
+                )}
+                <span className="hidden sm:inline max-w-[100px] truncate">
+                  {user ? (user.displayName?.split(' ')[0] || 'Garage') : 'Sign In'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CarPart } from '../types';
+import { getAccuratePartImage } from '../utils/partImages';
 import { X, Check } from 'lucide-react';
 
 interface AddPartModalProps {
@@ -19,7 +20,7 @@ export const AddPartModal: React.FC<AddPartModalProps> = ({
     category: 'Brakes & Rotors' as CarPart['category'],
     partNumber: 'CUST-PERF-01',
     price: 1200,
-    imageUrl: 'https://images.unsplash.com/photo-1600705722908-bab1e61c0b4d?auto=format&fit=crop&w=800&q=80',
+    imageUrl: '',
     overallRating: 4.8,
     reviewCount: 150,
     verifiedBuyerScore: 95,
@@ -42,6 +43,7 @@ export const AddPartModal: React.FC<AddPartModalProps> = ({
 
     const newPart: CarPart = {
       ...formData,
+      imageUrl: formData.imageUrl.trim() || getAccuratePartImage(formData.category, formData.name),
       id: `custom-part-${Date.now()}`,
       reviews: [
         {

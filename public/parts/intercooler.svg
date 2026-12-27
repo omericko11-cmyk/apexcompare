@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <radialGradient id="studioBg" cx="50%" cy="46%" r="65%">
+      <stop offset="0%" stop-color="#242730"/>
+      <stop offset="55%" stop-color="#121318"/>
+      <stop offset="100%" stop-color="#070709"/>
+    </radialGradient>
+    <linearGradient id="aluTank" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e4e4e7"/>
+      <stop offset="28%" stop-color="#a1a1aa"/>
+      <stop offset="65%" stop-color="#71717a"/>
+      <stop offset="100%" stop-color="#3f3f46"/>
+    </linearGradient>
+    <linearGradient id="aluPipe" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f4f4f5"/>
+      <stop offset="35%" stop-color="#a1a1aa"/>
+      <stop offset="80%" stop-color="#52525b"/>
+      <stop offset="100%" stop-color="#27272a"/>
+    </linearGradient>
+    <linearGradient id="coreFrame" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#d4d4d8"/>
+      <stop offset="50%" stop-color="#71717a"/>
+      <stop offset="100%" stop-color="#3f3f46"/>
+    </linearGradient>
+    <pattern id="finGrid" width="10" height="16" patternUnits="userSpaceOnUse">
+      <rect width="10" height="16" fill="#27272a"/>
+      <rect y="0" width="10" height="3" fill="#a1a1aa"/>
+      <path d="M 0 3 L 5 13 L 10 3" fill="none" stroke="#71717a" stroke-width="1.2"/>
+      <rect y="13" width="10" height="3" fill="#52525b"/>
+    </pattern>
+    <filter id="drop" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="26" stdDeviation="18" flood-color="#000000" flood-opacity="0.75"/>
+    </filter>
+  </defs>
+
+  <rect width="800" height="600" fill="url(#studioBg)"/>
+  <ellipse cx="400" cy="462" rx="320" ry="38" fill="#000000" opacity="0.6"/>
+
+  <g filter="url(#drop)">
+    <!-- Left Charge Pipe Inlet -->
+    <rect x="44" y="294" width="66" height="58" rx="6" fill="url(#aluPipe)" stroke="#d4d4d8" stroke-width="1.5"/>
+    <ellipse cx="48" cy="323" rx="10" ry="28" fill="#18181b" stroke="#d4d4d8" stroke-width="3"/>
+    <rect x="66" y="292" width="10" height="62" rx="3" fill="#dc2626" opacity="0.85"/>
+
+    <!-- Right Charge Pipe Outlet -->
+    <rect x="690" y="294" width="66" height="58" rx="6" fill="url(#aluPipe)" stroke="#d4d4d8" stroke-width="1.5"/>
+    <ellipse cx="752" cy="323" rx="10" ry="28" fill="#18181b" stroke="#d4d4d8" stroke-width="3"/>
+    <rect x="724" y="292" width="10" height="62" rx="3" fill="#dc2626" opacity="0.85"/>
+
+    <!-- Left Cast / TIG-Welded End Tank -->
+    <path d="M 192 162 L 138 176 C 110 184, 100 218, 100 264 L 100 388 C 100 416, 114 434, 140 434 L 192 434 Z" fill="url(#aluTank)" stroke="#d4d4d8" stroke-width="2"/>
+    <!-- Right Cast / TIG-Welded End Tank -->
+    <path d="M 608 162 L 662 176 C 690 184, 700 218, 700 264 L 700 388 C 700 416, 686 434, 660 434 L 608 434 Z" fill="url(#aluTank)" stroke="#d4d4d8" stroke-width="2"/>
+
+    <!-- TIG Weld Beads -->
+    <line x1="192" y1="165" x2="192" y2="431" stroke="#e4e4e7" stroke-width="5" stroke-dasharray="5 3"/>
+    <line x1="608" y1="165" x2="608" y2="431" stroke="#e4e4e7" stroke-width="5" stroke-dasharray="5 3"/>
+
+    <!-- Mounting Tabs Top & Bottom -->
+    <rect x="242" y="138" width="38" height="24" rx="4" fill="url(#aluTank)" stroke="#a1a1aa" stroke-width="1.5"/>
+    <circle cx="261" cy="149" r="5" fill="#18181b"/>
+    <rect x="520" y="138" width="38" height="24" rx="4" fill="url(#aluTank)" stroke="#a1a1aa" stroke-width="1.5"/>
+    <circle cx="539" cy="149" r="5" fill="#18181b"/>
+
+    <!-- Main Bar-and-Plate Triple-Core Heat Exchanger -->
+    <rect x="192" y="160" width="416" height="276" rx="4" fill="url(#coreFrame)" stroke="#d4d4d8" stroke-width="2"/>
+    <rect x="200" y="172" width="400" height="252" fill="url(#finGrid)" stroke="#18181b" stroke-width="2"/>
+
+    <!-- Subtle Metallic Specular Sweep Across Fins -->
+    <polygon points="200,172 340,172 250,424 200,424" fill="#ffffff" opacity="0.08"/>
+    <polygon points="440,172 520,172 430,424 350,424" fill="#ffffff" opacity="0.06"/>
+
+    <!-- Top & Bottom Structural Rails -->
+    <rect x="192" y="160" width="416" height="14" fill="url(#aluPipe)"/>
+    <rect x="192" y="422" width="416" height="14" fill="url(#aluPipe)"/>
+
+    <!-- Blue/Red AN Thermal Sensor Bung -->
+    <circle cx="152" cy="212" r="10" fill="#2563eb" stroke="#93c5fd" stroke-width="2"/>
+    <circle cx="152" cy="212" r="4" fill="#1e3a8a"/>
+    <circle cx="648" cy="212" r="10" fill="#dc2626" stroke="#fca5a5" stroke-width="2"/>
+    <circle cx="648" cy="212" r="4" fill="#7f1d1d"/>
+  </g>
+</svg>

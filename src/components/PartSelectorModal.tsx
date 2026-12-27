@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CarPart } from '../types';
 import { Search, X, Star, ShieldCheck, Plus } from 'lucide-react';
 import { formatPrice } from '../utils/calculations';
+import { getAccuratePartImage } from '../utils/partImages';
 
 interface PartSelectorModalProps {
   isOpen: boolean;
@@ -133,15 +134,18 @@ export const PartSelectorModal: React.FC<PartSelectorModalProps> = ({
                 }`}
               >
                 <div>
-                  <div className="relative aspect-[16/10] rounded-lg overflow-hidden mb-3 bg-zinc-100 dark:bg-zinc-800">
+                  <div className="relative aspect-[4/3] rounded-lg overflow-hidden mb-3 bg-zinc-950">
                     <img
-                      src={part.imageUrl}
+                      src={part.imageUrl || getAccuratePartImage(part.category, part.name)}
                       alt={part.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       loading="lazy"
                       referrerPolicy="no-referrer"
                       onError={(e) => {
-                        e.currentTarget.src = 'https://images.unsplash.com/photo-1600705722908-bab1e61c0b4d?auto=format&fit=crop&w=600&q=80';
+                        const fallback = getAccuratePartImage(part.category, part.name);
+                        if (e.currentTarget.src !== fallback) {
+                          e.currentTarget.src = fallback;
+                        }
                       }}
                     />
                     <div className="absolute top-2 right-2 bg-zinc-900/80 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-full">

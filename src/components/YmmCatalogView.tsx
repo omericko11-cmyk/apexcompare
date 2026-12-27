@@ -8,7 +8,8 @@ import {
   YmmSubPart, 
   CarPart, 
   Car, 
-  UnitSystem 
+  UnitSystem,
+  AftermarketUpgrade
 } from '../types';
 import { 
   YMM_DATABASE, 
@@ -43,23 +44,67 @@ import {
   Tag
 } from 'lucide-react';
 import { convertYmmToCar } from '../utils/ymmToCar';
+import { convertYmmSubPartToUpgrade } from '../utils/ymmPartToUpgrade';
+import { getAccuratePartImage } from '../utils/partImages';
+
+const YMM_STORAGE_KEY = 'apex_ymm_selection_v1';
+
+interface SavedYmmSelection {
+  year: number;
+  make: string;
+  model: string;
+  trim: string;
+}
+
+function loadSavedYmmSelection(): SavedYmmSelection {
+  try {
+    const raw = localStorage.getItem(YMM_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.year === 'number' && parsed.make && parsed.model) {
+        return {
+          year: parsed.year,
+          make: String(parsed.make),
+          model: String(parsed.model),
+          trim: String(parsed.trim || 'Track Competition / GT Edition')
+        };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {
+    year: 2026,
+    make: 'Toyota',
+    model: 'GR Supra',
+    trim: '3.0 Premium'
+  };
+}
 
 interface YmmCatalogViewProps {
   unitSystem: UnitSystem;
   onSendToPartComparison?: (part: CarPart) => void;
   onSendToCarComparison?: (car: Car) => void;
   onSendToBuildYourOwn?: (car: Car) => void;
+  onInstallPartInGarage?: (car: Car, upgrade: AftermarketUpgrade) => void;
+  onInstallAllPartsInGarage?: (car: Car, upgrades: AftermarketUpgrade[]) => void;
 }
 
 export const YmmCatalogView: React.FC<YmmCatalogViewProps> = ({
   unitSystem,
   onSendToPartComparison,
   onSendToCarComparison,
-  onSendToBuildYourOwn
+  onSendToBuildYourOwn,
+  onInstallPartInGarage,
+  onInstallAllPartsInGarage
 }) => {
-  // Cascading Selection State (All years 1990-2026)
+  // Cascading Selection State (All years 1990-2026) — restored from localStorage so switching pages never resets car
   const availableYears = getAvailableYears();
-  const [selectedYear, setSelectedYear] = useState<number>(2026);
+  const initialSelectionRef = useRef<SavedYmmSelection | null>(null);
+  if (!initialSelectionRef.current) {
+    initialSelectionRef.current = loadSavedYmmSelection();
+  }
+  const [selectedYear, setSelectedYear] = useState<number>(initialSelectionRef.current.year);
 
   // NHTSA vPIC API State
   const [nhtsaMakes, setNhtsaMakes] = useState<{ id: number; name: string }[]>([]);
@@ -71,9 +116,25 @@ export const YmmCatalogView: React.FC<YmmCatalogViewProps> = ({
   const [modelSearchTerm, setModelSearchTerm] = useState<string>('');
 
   // Selected vehicle identifiers
-  const [selectedMakeName, setSelectedMakeName] = useState<string>('Toyota');
-  const [selectedModelName, setSelectedModelName] = useState<string>('GR Supra');
-  const [selectedTrimName, setSelectedTrimName] = useState<string>('3.0 Premium');
+  const [selectedMakeName, setSelectedMakeName] = useState<string>(initialSelectionRef.current.make);
+  const [selectedModelName, setSelectedModelName] = useState<string>(initialSelectionRef.current.model);
+  const [selectedTrimName, setSelectedTrimName] = useState<string>(initialSelectionRef.current.trim);
+  const userChangedMakeRef = useRef<boolean>(false);
+
+  // Persist active YMM vehicle selection so returning to this page never switches cars
+  useEffect(() => {
+    try {
+      const payload: SavedYmmSelection = {
+        year: selectedYear,
+        make: selectedMakeName,
+        model: selectedModelName,
+        trim: selectedTrimName
+      };
+      localStorage.setItem(YMM_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore quota/private mode errors
+    }
+  }, [selectedYear, selectedMakeName, selectedModelName, selectedTrimName]);
 
   // Horizontal Scroll Container Refs
   const presetsScrollRef = useRef<HTMLDivElement>(null);
@@ -174,13 +235,25 @@ export const YmmCatalogView: React.FC<YmmCatalogViewProps> = ({
             }
             setNhtsaModels(uniqueModels);
 
-            // If selected model is not in new list, pick the first one
-            const exists = uniqueModels.some(m => m.name.toLowerCase() === selectedModelName.toLowerCase());
-            if (!exists && uniqueModels.length > 0) {
-              const nextModel = uniqueModels[0].name;
-              setSelectedModelName(nextModel);
-              const trims = getTrimsForModel(selectedYear, selectedMakeName, nextModel);
-              setSelectedTrimName(trims[0]?.trim || 'Track Competition / GT Edition');
+            // Only auto-pick the first model when the user explicitly switched Make and current model isn't in the list
+            if (userChangedMakeRef.current) {
+              userChangedMakeRef.current = false;
+              const currentLower = selectedModelName.toLowerCase();
+              const exists = uniqueModels.some(
+                m =>
+                  m.name.toLowerCase() === currentLower ||
+                  currentLower.includes(m.name.toLowerCase()) ||
+                  m.name.toLowerCase().includes(currentLower)
+              );
+              const catalogExists = getModelsForMake(selectedYear, selectedMakeName).some(
+                m => m.model.toLowerCase() === currentLower
+              );
+              if (!exists && !catalogExists && uniqueModels.length > 0) {
+                const nextModel = uniqueModels[0].name;
+                setSelectedModelName(nextModel);
+                const trims = getTrimsForModel(selectedYear, selectedMakeName, nextModel);
+                setSelectedTrimName(trims[0]?.trim || 'Track Competition / GT Edition');
+              }
             }
           }
         }
@@ -223,6 +296,7 @@ export const YmmCatalogView: React.FC<YmmCatalogViewProps> = ({
 
   // Cascade updates when Make changes
   const handleMakeChange = (makeName: string) => {
+    userChangedMakeRef.current = true;
     setSelectedMakeName(makeName);
     setModelSearchTerm('');
     setActiveCategoryFilter('All');
@@ -230,6 +304,7 @@ export const YmmCatalogView: React.FC<YmmCatalogViewProps> = ({
 
   // Cascade updates when Model changes
   const handleModelChange = (modelName: string) => {
+    userChangedMakeRef.current = false;
     setSelectedModelName(modelName);
     const trims = getTrimsForModel(selectedYear, selectedMakeName, modelName);
     setSelectedTrimName(trims[0]?.trim || 'Track Competition / GT Edition');
@@ -293,34 +368,30 @@ export const YmmCatalogView: React.FC<YmmCatalogViewProps> = ({
     setTimeout(() => setCopiedQueryString(null), 2500);
   };
 
-  // Handle Preview CDN Query with CarImagery
-  const handleTestCdnImage = async (part: YmmSubPart) => {
+  // Handle Preview CDN Query with Accurate Studio Part Image Fallback
+  const handleTestCdnImage = async (part: YmmSubPart, categoryName: string = '') => {
     setPreviewingPart(part);
     setIsPreviewLoading(true);
-    setPreviewImageUrl(null);
+    const accurateLocalImg = part.imageUrl || getAccuratePartImage(categoryName || activeCategoryFilter, part.part_name);
+    setPreviewImageUrl(accurateLocalImg);
     try {
       const partQuery = new URLSearchParams({
         partName: part.part_name,
         brand: selectedMakeName,
-        category: activeCategoryFilter !== 'All' ? activeCategoryFilter : ''
+        category: categoryName || (activeCategoryFilter !== 'All' ? activeCategoryFilter : '')
       });
       const res = await fetch(`/api/part-imagery?${partQuery.toString()}`);
       if (res.ok) {
         const data = await res.json();
-        if (data.imageUrl) {
+        if (data.imageUrl && !String(data.imageUrl).includes('unsplash.com')) {
           setPreviewImageUrl(data.imageUrl);
           return;
         }
       }
-
-      // Fallback to car-imagery
-      const fallbackRes = await fetch(`/api/car-imagery?searchTerm=${encodeURIComponent(part.cdn_query_string)}`);
-      if (fallbackRes.ok) {
-        const data = await fallbackRes.json();
-        setPreviewImageUrl(data.imageUrl || null);
-      }
+      setPreviewImageUrl(accurateLocalImg);
     } catch (e) {
       console.error('Error fetching stock part image', e);
+      setPreviewImageUrl(accurateLocalImg);
     } finally {
       setIsPreviewLoading(false);
     }
@@ -909,7 +980,42 @@ export const YmmCatalogView: React.FC<YmmCatalogViewProps> = ({
                     title="Load this platform as base vehicle into Build Your Own"
                   >
                     <Wrench className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Build & Tune in Garage</span>
+                    <span>Build &amp; Tune in Garage</span>
+                  </button>
+                )}
+
+                {onInstallAllPartsInGarage && allSubParts.length > 0 && (
+                  <button
+                    id="ymm-install-all-parts-garage-btn"
+                    onClick={() => {
+                      const car = convertYmmToCar({
+                        year: selectedYear,
+                        make: selectedMakeName,
+                        model: selectedModelName,
+                        trim: selectedTrimName,
+                        engine: currentTrim?.engine,
+                        drivetrain: currentTrim?.drivetrain,
+                        bodyType: currentModel?.body_type,
+                        imageUrl: vehicleImageUrl
+                      });
+                      const upgrades = allSubParts.map(({ category, part }) =>
+                        convertYmmSubPartToUpgrade({
+                          part,
+                          category,
+                          year: selectedYear,
+                          make: selectedMakeName,
+                          model: selectedModelName,
+                          trim: selectedTrimName,
+                          targetCarId: car.id
+                        })
+                      );
+                      onInstallAllPartsInGarage(car, upgrades);
+                    }}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all cursor-pointer"
+                    title="Send this vehicle and install all direct-fit catalog parts in Build Your Own"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>Build with All {allSubParts.length} YMM Parts</span>
                   </button>
                 )}
 
@@ -1025,40 +1131,57 @@ export const YmmCatalogView: React.FC<YmmCatalogViewProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredParts.map(({ category, part }) => (
+            {filteredParts.map(({ category, part }) => {
+              const partPhoto = part.imageUrl || getAccuratePartImage(category, part.part_name);
+              return (
               <div 
                 key={part.part_id}
-                className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xs hover:border-red-300 dark:hover:border-red-600 transition-all flex flex-col justify-between"
+                className="apex-card-lift bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xs hover:border-red-400 dark:hover:border-red-500/70 transition-all flex flex-col justify-between"
               >
                 <div>
-                  <div className="flex items-start justify-between gap-3 mb-2">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 px-2 py-0.5 rounded border border-red-100 dark:border-red-900/40 inline-block mb-1">
-                        {category}
-                      </span>
-                      <h3 className="font-bold text-sm text-zinc-900 dark:text-white">
-                        {part.part_name}
-                      </h3>
+                  <div className="flex items-start gap-3.5 mb-3">
+                    {/* Accurate Studio Component Thumbnail */}
+                    <div className="w-24 h-20 sm:w-28 sm:h-22 rounded-xl overflow-hidden bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 shrink-0">
+                      <img
+                        src={partPhoto}
+                        alt={part.part_name}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                      />
                     </div>
 
-                    {part.price && (
-                      <div className="text-right shrink-0">
-                        <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400 block">Est. MSRP</span>
-                        <span className="text-base font-black text-zinc-900 dark:text-white font-condensed">
-                          ${part.price.toLocaleString()}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400 block mb-0.5">
+                            {category}
+                          </span>
+                          <h3 className="font-bold text-sm text-zinc-900 dark:text-white leading-snug">
+                            {part.part_name}
+                          </h3>
+                        </div>
+
+                        {part.price && (
+                          <div className="text-right shrink-0">
+                            <span className="text-[10px] font-bold uppercase text-zinc-500 dark:text-zinc-400 block">Market Avg</span>
+                            <span className="text-base font-black text-zinc-900 dark:text-white font-mono tabular-nums">
+                              ${part.price.toLocaleString()}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400 mt-1.5">
+                        <span className="font-mono bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded text-zinc-700 dark:text-zinc-300">
+                          ID: {part.part_id}
+                        </span>
+                        <span>·</span>
+                        <span className="font-mono text-zinc-700 dark:text-zinc-300">
+                          SKU: {part.sku}
                         </span>
                       </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400 mb-2.5">
-                    <span className="font-mono bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded text-zinc-700 dark:text-zinc-300">
-                      ID: {part.part_id}
-                    </span>
-                    <span>•</span>
-                    <span className="font-mono text-zinc-700 dark:text-zinc-300">
-                      SKU: {part.sku}
-                    </span>
+                    </div>
                   </div>
 
                   {part.description && (
@@ -1097,51 +1220,87 @@ export const YmmCatalogView: React.FC<YmmCatalogViewProps> = ({
                 </div>
 
                 {/* Card Action Buttons */}
-                <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-2">
+                <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
                   <button
-                    onClick={() => handleTestCdnImage(part)}
+                    onClick={() => handleTestCdnImage(part, category)}
                     className="px-3 py-1.5 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-400" />
-                    <span>Test CDN Image</span>
+                    <span>Preview Part Photo</span>
                   </button>
 
-                  {onSendToPartComparison && (
-                    <button
-                      onClick={() => {
-                        const newCarPart: CarPart = {
-                          id: part.part_id.toLowerCase(),
-                          name: part.part_name,
-                          category: (category === 'Brakes' ? 'Brakes & Rotors' : category === 'Suspension' ? 'Suspension & Coilovers' : 'Cold Air Intake') as any,
-                          brand: selectedMakeName,
-                          partNumber: part.sku,
-                          price: part.price || 499,
-                          imageUrl: 'https://images.unsplash.com/photo-1486006920555-c77dce18193b?auto=format&fit=crop&w=800&q=80',
-                          overallRating: 4.8,
-                          reviewCount: 38,
-                          verifiedBuyerScore: 97,
-                          durabilityScore: 9.4,
-                          buildMaterial: 'Aircraft Grade Alloy',
-                          warranty: '3 Year / 36,000 Mile OEM',
-                          easeOfInstallation: 'Advanced DIY',
-                          performanceGain: '+12% Thermal Stability',
-                          noiseVibrationHarshness: 'OEM Quiet',
-                          qualityScore: 92,
-                          compatibleVehicles: [`${selectedYear} ${selectedMakeName} ${selectedModelName}`],
-                          description: part.description || 'OEM high performance component.',
-                          reviews: []
-                        };
-                        onSendToPartComparison(newCarPart);
-                      }}
-                      className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <span>Compare Part</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onInstallPartInGarage && (
+                      <button
+                        id={`ymm-install-part-${part.part_id}`}
+                        onClick={() => {
+                          const car = convertYmmToCar({
+                            year: selectedYear,
+                            make: selectedMakeName,
+                            model: selectedModelName,
+                            trim: selectedTrimName,
+                            engine: currentTrim?.engine,
+                            drivetrain: currentTrim?.drivetrain,
+                            bodyType: currentModel?.body_type,
+                            imageUrl: vehicleImageUrl
+                          });
+                          const upgrade = convertYmmSubPartToUpgrade({
+                            part,
+                            category,
+                            year: selectedYear,
+                            make: selectedMakeName,
+                            model: selectedModelName,
+                            trim: selectedTrimName,
+                            targetCarId: car.id
+                          });
+                          onInstallPartInGarage(car, upgrade);
+                        }}
+                        className="px-3 py-1.5 bg-zinc-900 dark:bg-zinc-100 hover:bg-zinc-800 dark:hover:bg-white text-white dark:text-zinc-900 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
+                        title="Bolt this YMM part onto the vehicle in Build Your Own"
+                      >
+                        <Wrench className="w-3.5 h-3.5 text-amber-400 dark:text-red-600" />
+                        <span>Install in Garage</span>
+                      </button>
+                    )}
+
+                    {onSendToPartComparison && (
+                      <button
+                        onClick={() => {
+                          const newCarPart: CarPart = {
+                            id: part.part_id.toLowerCase(),
+                            name: part.part_name,
+                            category: (category === 'Brakes' ? 'Brakes & Rotors' : category === 'Suspension' ? 'Suspension & Coilovers' : 'Cold Air Intake') as any,
+                            brand: selectedMakeName,
+                            partNumber: part.sku,
+                            price: part.price || 499,
+                            imageUrl: partPhoto,
+                            overallRating: 4.8,
+                            reviewCount: 38,
+                            verifiedBuyerScore: 97,
+                            durabilityScore: 9.4,
+                            buildMaterial: 'Aircraft Grade Alloy',
+                            warranty: '3 Year / 36,000 Mile OEM',
+                            easeOfInstallation: 'Advanced DIY',
+                            performanceGain: '+12% Thermal Stability',
+                            noiseVibrationHarshness: 'OEM Quiet',
+                            qualityScore: 92,
+                            compatibleVehicles: [`${selectedYear} ${selectedMakeName} ${selectedModelName}`],
+                            description: part.description || 'OEM high performance component.',
+                            reviews: []
+                          };
+                          onSendToPartComparison(newCarPart);
+                        }}
+                        className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <span>Compare Part</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

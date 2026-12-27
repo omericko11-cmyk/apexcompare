@@ -767,8 +767,8 @@ export const HtmlJsStudioView: React.FC<HtmlJsStudioViewProps> = ({
       });
       html += '</tr>';
 
-      // Row: MSRP
-      html += '<tr><td class="spec-name">Original Factory MSRP</td>';
+      // Row: Market Price
+      html += '<tr><td class="spec-name">Est. Market Price</td>';
       activeCars.forEach(c => {
         html += '<td class="spec-val" style="color:#f59e0b;">' + formatCurrency(c.price) + '</td>';
       });

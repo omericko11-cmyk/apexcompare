@@ -102,6 +102,9 @@ export interface AftermarketUpgrade {
   compatibleCarIds: string[]; // 'all' or specific car IDs like 'toyota-gr-supra-30'
   qualityRating: number;
   reviewCount: number;
+  sku?: string;
+  source?: 'catalog' | 'ymm';
+  ymmVehicleLabel?: string;
 }
 
 export interface CustomBuild {
@@ -109,6 +112,29 @@ export interface CustomBuild {
   buildName: string;
   installedUpgradeIds: string[];
   includeLabor: boolean;
+}
+
+export interface SavedBuild {
+  id: string;
+  buildName: string;
+  baseCarId: string;
+  baseCarName: string;
+  installedUpgradeIds: string[];
+  customUpgrades?: AftermarketUpgrade[];
+  includeLabor: boolean;
+  partsCost: number;
+  laborCost: number;
+  totalCost: number;
+  createdAt: string;
+  tunedCar: Car;
+}
+
+export interface SavedMatchup {
+  id: string;
+  title: string;
+  description: string;
+  carIds: string[];
+  createdAt: string;
 }
 
 // YMM (Year-Make-Model) Cascading Database Types

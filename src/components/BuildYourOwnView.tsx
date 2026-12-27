@@ -1,12 +1,14 @@
 import React, { useState, useMemo } from 'react';
-import { Car, AftermarketUpgrade, UpgradeCategory, UnitSystem } from '../types';
+import { Car, AftermarketUpgrade, UpgradeCategory, UnitSystem, SavedBuild } from '../types';
 import { TUNING_UPGRADES, BUILD_PRESET_PACKAGES } from '../data/tuningUpgradesData';
 import { 
   formatCurrency, 
   calculatePowerToWeight, 
   formatPower, 
   formatTorque, 
-  formatWeight 
+  formatWeight,
+  formatSpeed,
+  formatDownforce
 } from '../utils/calculations';
 import { 
   Wrench, 
@@ -25,38 +27,95 @@ import {
   Search,
   X,
   Car as CarIcon,
-  Filter
+  Filter,
+  Bookmark,
+  Trash2,
+  GitCompare,
+  FolderOpen,
+  Share2
 } from 'lucide-react';
+import { DynoCurveChart } from './PerformanceAnalyticsPanel';
+import { EngineAudioRevPanel } from './EngineAudioRevPanel';
+import { getMatchingYmmUpgradesForCar } from '../utils/ymmPartToUpgrade';
+import { calculateOwnershipCosts } from '../utils/ownershipCosts';
+import { getAccuratePartImage } from '../utils/partImages';
+
+export interface PendingYmmInstall {
+  carId: string;
+  upgrades: AftermarketUpgrade[];
+  nonce: number;
+}
+
+export interface SharedBuildPayload {
+  baseCarId: string;
+  upgradeIds: string[];
+  buildName?: string;
+  nonce: number;
+}
 
 interface BuildYourOwnViewProps {
   allCars: Car[];
   unitSystem: UnitSystem;
   onSendBuildToComparison: (tunedCar: Car) => void;
+  onCompareStockVsTuned?: (baseCar: Car, tunedCar: Car) => void;
   onOpenAddCustomCar?: () => void;
   selectedBaseCarId?: string;
   onSelectBaseCarId?: (id: string) => void;
+  savedBuilds?: SavedBuild[];
+  onSaveBuild?: (build: SavedBuild) => void;
+  onDeleteSavedBuild?: (buildId: string) => void;
+  pendingYmmInstall?: PendingYmmInstall | null;
+  sharedBuildState?: SharedBuildPayload | null;
+  onBuildConfigChange?: (config: { baseCarId: string; upgradeIds: string[]; buildName: string }) => void;
+  onShareBuildLink?: () => void;
 }
+
+const formatLapFromSec = (totalSec: number): string => {
+  if (!totalSec || totalSec <= 0) return 'N/A';
+  const mins = Math.floor(totalSec / 60);
+  const secs = (totalSec % 60).toFixed(2);
+  return `${mins}:${Number(secs) < 10 ? '0' : ''}${secs}`;
+};
 
 export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
   allCars,
   unitSystem,
   onSendBuildToComparison,
+  onCompareStockVsTuned,
   onOpenAddCustomCar,
   selectedBaseCarId,
-  onSelectBaseCarId
+  onSelectBaseCarId,
+  savedBuilds = [],
+  onSaveBuild,
+  onDeleteSavedBuild,
+  pendingYmmInstall = null,
+  sharedBuildState = null,
+  onBuildConfigChange,
+  onShareBuildLink
 }) => {
   // Default to the popular tuner car (Toyota GR Supra 3.0 or Corvette Z06)
   const defaultCar = allCars?.find(c => c.id === 'toyota-gr-supra-30') || allCars?.[0];
-  const [selectedCarId, setSelectedCarId] = useState<string>(defaultCar?.id || '');
-  const [installedUpgradeIds, setInstalledUpgradeIds] = useState<string[]>([
-    'up-ex-akrapovic-ti',
-    'up-wh-bbs-fir',
-    'up-aero-apr-gt250'
-  ]);
+  const [selectedCarId, setSelectedCarId] = useState<string>(
+    sharedBuildState?.baseCarId || selectedBaseCarId || defaultCar?.id || ''
+  );
+  const [installedUpgradeIds, setInstalledUpgradeIds] = useState<string[]>(
+    sharedBuildState
+      ? sharedBuildState.upgradeIds
+      : ['up-ex-akrapovic-ti', 'up-wh-bbs-fir', 'up-aero-apr-gt250']
+  );
+  const [importedYmmUpgrades, setImportedYmmUpgrades] = useState<AftermarketUpgrade[]>([]);
   const [activeCategory, setActiveCategory] = useState<string>('All');
   const [includeLabor, setIncludeLabor] = useState<boolean>(true);
-  const [buildName, setBuildName] = useState<string>('Apex Stage 2 Spec');
+  const [buildName, setBuildName] = useState<string>(
+    sharedBuildState?.buildName || 'Apex Stage 2 Spec'
+  );
+  const [editingBuildId, setEditingBuildId] = useState<string | null>(null);
   const [copiedNotification, setCopiedNotification] = useState<boolean>(false);
+  const [savedNotification, setSavedNotification] = useState<boolean>(false);
+  const [linkCopiedToast, setLinkCopiedToast] = useState<boolean>(false);
+  const [showGarageLibrary, setShowGarageLibrary] = useState<boolean>(false);
+  const lastHandledYmmNonceRef = React.useRef<number>(0);
+  const lastHandledSharedNonceRef = React.useRef<number>(sharedBuildState?.nonce || 0);
 
   // Base Car Search & Filter State
   const [carSearchTerm, setCarSearchTerm] = useState<string>('');
@@ -88,9 +147,81 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
     }
   }, [allCars, selectedCarId, selectedBaseCarId]);
 
+  // Handle incoming YMM part installation from YmmCatalogView
+  React.useEffect(() => {
+    if (!pendingYmmInstall || pendingYmmInstall.nonce === lastHandledYmmNonceRef.current) return;
+    lastHandledYmmNonceRef.current = pendingYmmInstall.nonce;
+
+    const { carId, upgrades } = pendingYmmInstall;
+    if (carId && allCars.some(c => c.id === carId)) {
+      const switchingCar = carId !== selectedCarId;
+      setSelectedCarId(carId);
+      setImportedYmmUpgrades(prev => {
+        const existingIds = new Set(prev.map(u => u.id));
+        const additions = upgrades.filter(u => !existingIds.has(u.id));
+        return [...additions, ...prev];
+      });
+      setInstalledUpgradeIds(prev => {
+        const base = switchingCar ? [] : prev;
+        const merged = new Set([...base, ...upgrades.map(u => u.id)]);
+        return Array.from(merged);
+      });
+      if (switchingCar) {
+        const targetCar = allCars.find(c => c.id === carId);
+        if (targetCar) {
+          setBuildName(`${targetCar.model} YMM Spec`);
+        }
+        setEditingBuildId(null);
+      }
+      setActiveCategory('YMM Direct-Fit');
+    }
+  }, [pendingYmmInstall, allCars, selectedCarId]);
+
+  // Apply shared build state from URL if updated
+  React.useEffect(() => {
+    if (!sharedBuildState || sharedBuildState.nonce === lastHandledSharedNonceRef.current) return;
+    lastHandledSharedNonceRef.current = sharedBuildState.nonce;
+    if (sharedBuildState.baseCarId && allCars.some(c => c.id === sharedBuildState.baseCarId)) {
+      setSelectedCarId(sharedBuildState.baseCarId);
+    }
+    setInstalledUpgradeIds(sharedBuildState.upgradeIds);
+    if (sharedBuildState.buildName) {
+      setBuildName(sharedBuildState.buildName);
+    }
+  }, [sharedBuildState, allCars]);
+
+  // Report live build config upward for exact shareable URLs
+  React.useEffect(() => {
+    if (onBuildConfigChange && selectedCarId) {
+      onBuildConfigChange({
+        baseCarId: selectedCarId,
+        upgradeIds: installedUpgradeIds,
+        buildName
+      });
+    }
+  }, [selectedCarId, installedUpgradeIds, buildName, onBuildConfigChange]);
+
   const baseCar = useMemo(() => {
     return allCars?.find(c => c.id === selectedCarId) || allCars?.[0];
   }, [allCars, selectedCarId]);
+
+  // Direct-fit YMM catalog parts automatically matched to the currently selected vehicle
+  const vehicleMatchedYmmUpgrades = useMemo(() => {
+    return getMatchingYmmUpgradesForCar(baseCar);
+  }, [baseCar]);
+
+  // Combined catalog of general tuning upgrades + vehicle-matched YMM parts + explicitly imported YMM parts
+  const allAvailableUpgrades = useMemo(() => {
+    const map = new Map<string, AftermarketUpgrade>();
+    importedYmmUpgrades.forEach(u => map.set(u.id, u));
+    vehicleMatchedYmmUpgrades.forEach(u => {
+      if (!map.has(u.id)) map.set(u.id, u);
+    });
+    TUNING_UPGRADES.forEach(u => {
+      if (!map.has(u.id)) map.set(u.id, u);
+    });
+    return Array.from(map.values());
+  }, [importedYmmUpgrades, vehicleMatchedYmmUpgrades]);
 
   // Filter base cars by search term and category
   const filteredBaseCars = useMemo(() => {
@@ -112,8 +243,8 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
   };
 
   const installedUpgrades = useMemo(() => {
-    return TUNING_UPGRADES.filter(u => installedUpgradeIds.includes(u.id));
-  }, [installedUpgradeIds]);
+    return allAvailableUpgrades.filter(u => installedUpgradeIds.includes(u.id));
+  }, [allAvailableUpgrades, installedUpgradeIds]);
 
   // Calculate cumulative metric changes
   const metricsDelta = useMemo(() => {
@@ -156,11 +287,22 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
     const tunedTorque = baseCar.torque + torqueGain;
     const tunedWeight = Math.max(2000, baseCar.weight + weightDelta);
 
-    // Dynamic 0-60 estimation: as power/weight ratio increases, 0-60 drops with physics curve
+    // Dynamic 0-60, quarter mile, top speed, downforce & lap time estimation
     const basePwrRatio = baseCar.hp / (baseCar.weight / 2000);
     const tunedPwrRatio = tunedHp / (tunedWeight / 2000);
-    const ratioMultiplier = Math.min(1.3, tunedPwrRatio / basePwrRatio);
+    const ratioMultiplier = Math.min(1.45, Math.max(0.85, tunedPwrRatio / basePwrRatio));
     const tuned060 = Math.max(1.8, +(baseCar.acceleration060 / Math.sqrt(ratioMultiplier)).toFixed(2));
+    const tunedQuarterMile = Math.max(8.4, +(baseCar.quarterMile / Math.pow(ratioMultiplier, 0.36)).toFixed(2));
+    const tunedMaxSpeed = Math.round(baseCar.maxSpeed + Math.min(28, hpGain * 0.085));
+    const tunedDownforce = (baseCar.downforce || 0) + downforceLbs;
+
+    // Lap time improvement scales with power-to-weight gain and added aero downforce
+    const aeroLapGainSec = Math.min(9, downforceLbs / 95);
+    const pwrLapGainSec = Math.max(0, (ratioMultiplier - 1) * 32);
+    const tunedLapSeconds =
+      baseCar.lapTimeSeconds > 0
+        ? Math.max(385, Number((baseCar.lapTimeSeconds - pwrLapGainSec - aeroLapGainSec).toFixed(2)))
+        : 0;
 
     const tunedPowerToWeight = calculatePowerToWeight(tunedHp, tunedWeight, unitSystem);
     const basePowerToWeight = calculatePowerToWeight(baseCar.hp, baseCar.weight, unitSystem);
@@ -177,10 +319,41 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
       tunedTorque,
       tunedWeight,
       tuned060,
+      tunedQuarterMile,
+      tunedMaxSpeed,
+      tunedDownforce,
+      tunedLapSeconds,
+      tunedLapTime: formatLapFromSec(tunedLapSeconds),
       basePowerToWeight,
       tunedPowerToWeight
     };
   }, [baseCar, installedUpgrades, includeLabor, unitSystem]);
+
+  // Build current Car snapshot for live Stock vs. Tuned dyno & exports
+  const currentTunedCar: Car | null = useMemo(() => {
+    if (!baseCar) return null;
+    const cleanBuildTitle = buildName.trim() || 'Custom Tuned Spec';
+    return {
+      ...baseCar,
+      id: editingBuildId ? `tuned-${editingBuildId}` : `tuned-${baseCar.id}`,
+      model: `${baseCar.model} (${cleanBuildTitle})`,
+      trim: `${cleanBuildTitle} · ${installedUpgrades.length} Upgrades`,
+      price: metricsDelta.totalCost,
+      hp: metricsDelta.tunedHp,
+      torque: metricsDelta.tunedTorque,
+      weight: metricsDelta.tunedWeight,
+      acceleration060: metricsDelta.tuned060,
+      quarterMile: metricsDelta.tunedQuarterMile,
+      maxSpeed: metricsDelta.tunedMaxSpeed,
+      downforce: metricsDelta.tunedDownforce,
+      lapTimeSeconds: metricsDelta.tunedLapSeconds,
+      lapTime: metricsDelta.tunedLapTime,
+      badge: 'Custom Tuned Build',
+      description: `Custom build based on ${baseCar.year} ${baseCar.make} ${baseCar.model}. Upgraded with ${
+        installedUpgrades.length > 0 ? installedUpgrades.map(u => u.name).join(', ') : 'factory baseline setup'
+      }.`
+    };
+  }, [baseCar, buildName, editingBuildId, installedUpgrades, metricsDelta]);
 
   // Toggle upgrade installation
   const toggleUpgrade = (upgradeId: string) => {
@@ -197,23 +370,62 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
 
   const handleClearBuild = () => {
     setInstalledUpgradeIds([]);
+    setEditingBuildId(null);
+  };
+
+  // Save current build to browser localStorage garage
+  const handleSaveToGarage = () => {
+    if (!baseCar || !currentTunedCar || !onSaveBuild) return;
+    const buildId = editingBuildId || `build-${Date.now()}`;
+    const cleanName = buildName.trim() || `${baseCar.model} Custom Build`;
+    const installedCustomUpgrades = installedUpgrades.filter(u => u.source === 'ymm');
+    const saved: SavedBuild = {
+      id: buildId,
+      buildName: cleanName,
+      baseCarId: baseCar.id,
+      baseCarName: `${baseCar.year} ${baseCar.make} ${baseCar.model}`,
+      installedUpgradeIds: [...installedUpgradeIds],
+      customUpgrades: installedCustomUpgrades.length > 0 ? installedCustomUpgrades : undefined,
+      includeLabor,
+      partsCost: metricsDelta.partsCost,
+      laborCost: metricsDelta.laborCost,
+      totalCost: metricsDelta.totalCost,
+      createdAt: new Date().toLocaleDateString(),
+      tunedCar: {
+        ...currentTunedCar,
+        id: `tuned-${buildId}`
+      }
+    };
+    onSaveBuild(saved);
+    setEditingBuildId(buildId);
+    setSavedNotification(true);
+    setShowGarageLibrary(true);
+    setTimeout(() => setSavedNotification(false), 2500);
+  };
+
+  const handleLoadSavedBuild = (build: SavedBuild) => {
+    setSelectedCarId(build.baseCarId);
+    onSelectBaseCarId?.(build.baseCarId);
+    if (build.customUpgrades && build.customUpgrades.length > 0) {
+      setImportedYmmUpgrades(prev => {
+        const existingIds = new Set(prev.map(u => u.id));
+        const restored = build.customUpgrades!.filter(u => !existingIds.has(u.id));
+        return [...restored, ...prev];
+      });
+    }
+    setInstalledUpgradeIds([...build.installedUpgradeIds]);
+    setIncludeLabor(build.includeLabor);
+    setBuildName(build.buildName);
+    setEditingBuildId(build.id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   // Convert tuned build into a Car and push into comparison
   const handleExportToComparison = () => {
-    if (!baseCar) return;
+    if (!baseCar || !currentTunedCar) return;
     const tunedCar: Car = {
-      ...baseCar,
-      id: `tuned-${baseCar.id}-${Date.now()}`,
-      trim: `${buildName} (${installedUpgrades.length} Parts Installed)`,
-      price: metricsDelta.totalCost,
-      hp: metricsDelta.tunedHp,
-      torque: metricsDelta.tunedTorque,
-      weight: metricsDelta.tunedWeight,
-      acceleration060: metricsDelta.tuned060,
-      maxSpeed: baseCar.maxSpeed + (metricsDelta.hpGain > 50 ? 8 : metricsDelta.hpGain > 20 ? 4 : 0),
-      badge: 'Custom Tuned Build',
-      description: `Custom build based on ${baseCar.year} ${baseCar.make} ${baseCar.model}. Upgraded with ${installedUpgrades.map(u => u.name).join(', ')}.`
+      ...currentTunedCar,
+      id: `tuned-${baseCar.id}-${Date.now()}`
     };
 
     onSendBuildToComparison(tunedCar);
@@ -221,9 +433,25 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
     setTimeout(() => setCopiedNotification(false), 2500);
   };
 
-  // Categories list
-  const categories: (UpgradeCategory | 'All')[] = [
+  const handleCompareStockVsTunedClick = (stock: Car, tuned: Car) => {
+    if (onCompareStockVsTuned) {
+      onCompareStockVsTuned(stock, { ...tuned, id: tuned.id || `tuned-${stock.id}-${Date.now()}` });
+    } else {
+      onSendBuildToComparison(tuned);
+    }
+  };
+
+  const ymmUpgradesForActiveCar = useMemo(() => {
+    if (!baseCar) return [];
+    return allAvailableUpgrades.filter(
+      u => u.source === 'ymm' && (u.compatibleCarIds.includes('all') || u.compatibleCarIds.includes(baseCar.id))
+    );
+  }, [allAvailableUpgrades, baseCar]);
+
+  // Categories list (includes YMM Direct-Fit when vehicle-matched or imported YMM parts exist)
+  const categories: (UpgradeCategory | 'All' | 'YMM Direct-Fit')[] = [
     'All',
+    'YMM Direct-Fit',
     'Performance Exhaust',
     'Custom Wheels',
     'Aero & Spoilers',
@@ -235,14 +463,14 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
 
   const filteredUpgrades = useMemo(() => {
     if (!baseCar) return [];
-    return TUNING_UPGRADES.filter(u => {
-      // Check category
+    return allAvailableUpgrades.filter(u => {
+      const isCompatible = u.compatibleCarIds.includes('all') || u.compatibleCarIds.includes(baseCar.id);
+      if (!isCompatible) return false;
+      if (activeCategory === 'YMM Direct-Fit') return u.source === 'ymm';
       if (activeCategory !== 'All' && u.category !== activeCategory) return false;
-      // Check vehicle compatibility
-      if (u.compatibleCarIds.includes('all') || u.compatibleCarIds.includes(baseCar.id)) return true;
-      return false;
+      return true;
     });
-  }, [activeCategory, baseCar]);
+  }, [activeCategory, baseCar, allAvailableUpgrades]);
 
   if (!baseCar) {
     return (
@@ -284,40 +512,165 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
             </p>
           </div>
 
-          {/* Base Vehicle Selector & Reset Controls */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <div className="sm:self-end">
+          {/* Base Vehicle Selector, Saved Garage & Reset Controls */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              id="toggle-saved-garage-btn"
+              type="button"
+              onClick={() => setShowGarageLibrary(prev => !prev)}
+              className={`h-10 px-3.5 text-xs font-bold rounded-xl border transition-all inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap ${
+                showGarageLibrary
+                  ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 border-zinc-900 dark:border-white'
+                  : 'bg-zinc-50 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border-zinc-300 dark:border-zinc-700 hover:border-red-500'
+              }`}
+              title="Open your saved builds garage"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-red-500" />
+              <span>Saved Garage ({savedBuilds.length})</span>
+            </button>
+
+            <button
+              id="toggle-car-search-picker-btn"
+              type="button"
+              onClick={() => setIsCarPickerOpen(prev => !prev)}
+              className={`h-10 px-3.5 text-xs font-bold rounded-xl border transition-all inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap ${
+                isCarPickerOpen
+                  ? 'bg-red-600 text-white border-red-600 shadow-xs'
+                  : 'bg-zinc-50 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border-zinc-300 dark:border-zinc-700 hover:border-red-500'
+              }`}
+              title="Search and select base car platform"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>{isCarPickerOpen ? 'Close Search' : 'Change Car'}</span>
+            </button>
+
+            <button
+              id="reset-build-btn"
+              type="button"
+              onClick={handleClearBuild}
+              className="h-10 px-3.5 text-xs font-bold text-zinc-600 dark:text-zinc-300 hover:text-red-600 dark:hover:text-red-400 border border-zinc-200 dark:border-zinc-700 rounded-xl bg-zinc-50 dark:bg-zinc-800 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+              title="Reset back to factory baseline stock"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Stock</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Saved Builds Library Drawer */}
+        {showGarageLibrary && (
+          <div
+            id="saved-builds-garage-panel"
+            className="mt-5 pt-5 border-t border-zinc-200 dark:border-zinc-800 animate-in fade-in duration-200"
+          >
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 className="font-bold text-sm text-zinc-900 dark:text-white uppercase tracking-wider font-condensed">
+                  Saved Builds Garage
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Saved locally in your browser · Load any build to continue tuning or pit Stock vs. Tuned
+                </p>
+              </div>
               <button
-                id="toggle-car-search-picker-btn"
-                onClick={() => setIsCarPickerOpen(prev => !prev)}
-                className={`px-3.5 py-2.5 text-xs font-bold rounded-xl border transition-all flex items-center justify-center gap-2 cursor-pointer shadow-2xs ${
-                  isCarPickerOpen
-                    ? 'bg-red-600 text-white border-red-600 shadow-md shadow-red-600/20'
-                    : 'bg-zinc-50 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border-zinc-300 dark:border-zinc-700 hover:border-red-500'
-                }`}
-                title="Search and select base car platform"
+                type="button"
+                onClick={() => setShowGarageLibrary(false)}
+                className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
               >
-                <Search className="w-3.5 h-3.5 text-amber-400" />
-                <span>{isCarPickerOpen ? 'Close Car Search' : 'Search / Change Car'}</span>
-                <span className="text-[10px] font-mono bg-zinc-200 dark:bg-zinc-700 px-1.5 py-0.5 rounded text-zinc-700 dark:text-zinc-300">
-                  {allCars.length} Cars
-                </span>
+                Hide
               </button>
             </div>
 
-            <div className="sm:self-end">
-              <button
-                id="reset-build-btn"
-                onClick={handleClearBuild}
-                className="w-full sm:w-auto px-3.5 py-2.5 text-xs font-bold text-zinc-600 dark:text-zinc-300 hover:text-red-600 dark:hover:text-red-400 border border-zinc-200 dark:border-zinc-700 rounded-xl bg-zinc-50 dark:bg-zinc-800 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                title="Reset back to factory baseline stock"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Stock</span>
-              </button>
-            </div>
+            {savedBuilds.length === 0 ? (
+              <div className="p-6 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50/60 dark:bg-zinc-950/40 text-center">
+                <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  No custom builds saved yet
+                </p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                  Configure upgrades below and click “Save to Garage” to store your custom build here.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {savedBuilds.map((build) => {
+                  const stockCar = allCars.find(c => c.id === build.baseCarId);
+                  const isCurrentlyEditing = editingBuildId === build.id;
+                  return (
+                    <div
+                      key={build.id}
+                      className={`p-4 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
+                        isCurrentlyEditing
+                          ? 'border-red-500 bg-red-50/20 dark:bg-red-950/20'
+                          : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/50'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <img
+                          src={build.tunedCar.imageUrl}
+                          alt={build.buildName}
+                          referrerPolicy="no-referrer"
+                          className="w-16 h-12 rounded-lg object-cover bg-zinc-200 dark:bg-zinc-800 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-sm text-zinc-900 dark:text-white truncate">
+                            {build.buildName}
+                          </div>
+                          <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                            {build.baseCarName}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] font-mono tabular-nums text-zinc-600 dark:text-zinc-300">
+                            <span className="font-bold text-red-600 dark:text-red-400">
+                              {formatPower(build.tunedCar.hp, unitSystem)}
+                            </span>
+                            <span>·</span>
+                            <span>0–60 {build.tunedCar.acceleration060}s</span>
+                            <span>·</span>
+                            <span>{formatCurrency(build.totalCost)}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 pt-2 border-t border-zinc-200/80 dark:border-zinc-800">
+                        <button
+                          type="button"
+                          onClick={() => handleLoadSavedBuild(build)}
+                          className="flex-1 h-8 px-2.5 rounded-lg text-xs font-semibold bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          {isCurrentlyEditing ? 'Loaded' : 'Load'}
+                        </button>
+                        {stockCar && (
+                          <button
+                            type="button"
+                            onClick={() => handleCompareStockVsTunedClick(stockCar, build.tunedCar)}
+                            className="flex-1 h-8 px-2.5 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-700 text-white transition-colors inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                            title="Open side-by-side comparison of Stock vs. Tuned build"
+                          >
+                            <GitCompare className="w-3.5 h-3.5" />
+                            <span>Stock vs Tuned</span>
+                          </button>
+                        )}
+                        {onDeleteSavedBuild && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDeleteSavedBuild(build.id);
+                              if (editingBuildId === build.id) setEditingBuildId(null);
+                            }}
+                            className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer shrink-0"
+                            title="Delete saved build"
+                            aria-label={`Delete ${build.buildName}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </div>
+        )}
 
         {/* Search Bar for Base Car Selection */}
         <div className="mt-5 pt-4 border-t border-zinc-100 dark:border-zinc-800 space-y-3">
@@ -506,8 +859,8 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
               Base: {baseCar.make} {baseCar.model}
             </div>
 
-            <div className="absolute top-3 right-3 bg-zinc-900/90 text-white text-xs px-2.5 py-1 rounded-md font-mono border border-white/20">
-              Stock MSRP: {formatCurrency(baseCar.price)}
+            <div className="absolute top-3 right-3 bg-zinc-950/85 backdrop-blur-md text-white text-xs px-2.5 py-1 rounded-md font-mono border border-white/15 tabular-nums">
+              Market Avg: {formatCurrency(baseCar.price)}
             </div>
 
             <div className="absolute bottom-3 left-3 right-3 text-white flex justify-between items-end">
@@ -714,7 +1067,7 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mt-4 text-xs">
               <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700">
-                <span className="text-zinc-500 dark:text-zinc-400 font-medium block">Base Vehicle MSRP</span>
+                <span className="text-zinc-500 dark:text-zinc-400 font-medium block">Base Vehicle Market Price</span>
                 <span className="text-base font-bold text-zinc-900 dark:text-white font-mono mt-0.5 block">
                   {formatCurrency(baseCar.price)}
                 </span>
@@ -746,33 +1099,263 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
               </div>
             </div>
 
-            {/* Push to Car Comparison Matrix CTA */}
-            <div className="mt-5 pt-4 border-t border-zinc-100 dark:border-zinc-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div className="flex items-center gap-2 w-full sm:w-auto">
+            {/* Save to Garage & Push to Comparison CTAs */}
+            <div className="mt-5 pt-4 border-t border-zinc-100 dark:border-zinc-800 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+              <div className="flex items-center gap-2 flex-1">
                 <input
+                  id="build-name-input"
                   type="text"
                   value={buildName}
                   onChange={(e) => setBuildName(e.target.value)}
                   placeholder="Custom Build Name (e.g. Apex Stage 2)"
-                  className="w-full sm:w-64 px-3 py-1.5 border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 rounded-lg text-xs font-bold text-zinc-900 dark:text-white focus:ring-2 focus:ring-red-500"
+                  className="w-full lg:max-w-xs px-3 py-2 border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 rounded-lg text-xs font-bold text-zinc-900 dark:text-white focus:ring-2 focus:ring-red-500 focus:outline-none"
                 />
               </div>
 
-              <button
-                id="send-build-to-comparison-btn"
-                onClick={handleExportToComparison}
-                className="w-full sm:w-auto px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-2 group cursor-pointer"
-              >
-                <Zap className="w-4 h-4 text-amber-300 group-hover:scale-110 transition-transform" />
-                <span>
-                  {copiedNotification ? 'Build Added to Comparison!' : 'Compare Tuned Build Against Stock Supercars'}
-                </span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {onSaveBuild && (
+                  <button
+                    id="save-build-to-garage-btn"
+                    type="button"
+                    onClick={handleSaveToGarage}
+                    className="h-10 px-4 bg-zinc-900 dark:bg-zinc-100 hover:bg-zinc-800 dark:hover:bg-white text-white dark:text-zinc-900 rounded-xl text-xs font-bold transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Bookmark className="w-3.5 h-3.5" />
+                    <span>
+                      {savedNotification
+                        ? 'Saved to Garage'
+                        : editingBuildId
+                        ? 'Update Saved Build'
+                        : 'Save to Garage'}
+                    </span>
+                  </button>
+                )}
+
+                {currentTunedCar && (
+                  <button
+                    id="compare-stock-vs-tuned-btn"
+                    type="button"
+                    onClick={() => handleCompareStockVsTunedClick(baseCar, currentTunedCar)}
+                    className="h-10 px-4 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-white border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-bold transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    title="Open Car Comparison with Stock Base Car vs. Your Tuned Build side-by-side"
+                  >
+                    <GitCompare className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
+                    <span>Stock vs. Tuned</span>
+                  </button>
+                )}
+
+                {onShareBuildLink && (
+                  <button
+                    id="share-build-link-btn"
+                    type="button"
+                    onClick={() => {
+                      onShareBuildLink();
+                      setLinkCopiedToast(true);
+                      setTimeout(() => setLinkCopiedToast(false), 2500);
+                    }}
+                    className="h-10 px-3.5 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-white border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-bold transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    title="Copy a direct link that loads this exact base car and installed mods"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
+                    <span>{linkCopiedToast ? 'Build Link Copied' : 'Share Build Link'}</span>
+                  </button>
+                )}
+
+                <button
+                  id="send-build-to-comparison-btn"
+                  type="button"
+                  onClick={handleExportToComparison}
+                  className="h-10 px-4 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs inline-flex items-center justify-center gap-1.5 group cursor-pointer whitespace-nowrap"
+                >
+                  <Zap className="w-3.5 h-3.5 text-amber-200" />
+                  <span>{copiedNotification ? 'Added to Comparison' : 'Add to Comparison'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Live Stock vs. Tuned Delta & Dyno Curve Section */}
+      {currentTunedCar && (
+        <section
+          id="stock-vs-tuned-panel"
+          aria-label="Stock versus Tuned Comparison"
+          className="bg-white dark:bg-zinc-900 rounded-2xl p-6 border border-zinc-200 dark:border-zinc-800 shadow-2xs transition-colors space-y-6"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-zinc-100 dark:border-zinc-800">
+            <div>
+              <h3 className="font-bold text-base text-zinc-900 dark:text-white uppercase tracking-wider font-condensed">
+                Stock vs. Tuned Breakdown
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Factory {baseCar.year} {baseCar.make} {baseCar.model} compared directly against {buildName.trim() || 'your custom build'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleCompareStockVsTunedClick(baseCar, currentTunedCar)}
+              className="h-9 px-3.5 rounded-lg text-xs font-bold bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/50 hover:bg-red-100 dark:hover:bg-red-900/40 inline-flex items-center gap-1.5 self-start sm:self-auto transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+              <span>Open Full Stock vs. Tuned Matrix</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            {/* Compact Stock vs Tuned Spec Delta Table */}
+            <div className="xl:col-span-5 overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 uppercase font-condensed tracking-wider">
+                    <th className="py-2 pr-3 font-bold">Metric</th>
+                    <th className="py-2 px-3 font-bold">Stock</th>
+                    <th className="py-2 px-3 font-bold text-red-600 dark:text-red-400">Tuned</th>
+                    <th className="py-2 pl-3 font-bold text-right">Delta</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80 font-mono tabular-nums">
+                  <tr>
+                    <td className="py-2.5 pr-3 font-sans font-semibold text-zinc-700 dark:text-zinc-300">Power</td>
+                    <td className="py-2.5 px-3 text-zinc-600 dark:text-zinc-400">{formatPower(baseCar.hp, unitSystem)}</td>
+                    <td className="py-2.5 px-3 font-bold text-zinc-900 dark:text-white">{formatPower(metricsDelta.tunedHp, unitSystem)}</td>
+                    <td className={`py-2.5 pl-3 text-right font-bold ${metricsDelta.hpGain > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'}`}>
+                      {metricsDelta.hpGain > 0 ? `+${metricsDelta.hpGain} HP` : '—'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 pr-3 font-sans font-semibold text-zinc-700 dark:text-zinc-300">Torque</td>
+                    <td className="py-2.5 px-3 text-zinc-600 dark:text-zinc-400">{baseTorqueFormatted.value} {baseTorqueFormatted.label}</td>
+                    <td className="py-2.5 px-3 font-bold text-zinc-900 dark:text-white">{tunedTorqueFormatted.value} {tunedTorqueFormatted.label}</td>
+                    <td className={`py-2.5 pl-3 text-right font-bold ${metricsDelta.torqueGain > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'}`}>
+                      {metricsDelta.torqueGain > 0 ? `+${torqueGainFormatted.value}` : '—'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 pr-3 font-sans font-semibold text-zinc-700 dark:text-zinc-300">Curb Weight</td>
+                    <td className="py-2.5 px-3 text-zinc-600 dark:text-zinc-400">{baseWeightFormatted.value} {baseWeightFormatted.label}</td>
+                    <td className="py-2.5 px-3 font-bold text-zinc-900 dark:text-white">{tunedWeightFormatted.value} {tunedWeightFormatted.label}</td>
+                    <td className={`py-2.5 pl-3 text-right font-bold ${metricsDelta.weightDelta < 0 ? 'text-emerald-600 dark:text-emerald-400' : metricsDelta.weightDelta > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-400'}`}>
+                      {metricsDelta.weightDelta !== 0
+                        ? `${metricsDelta.weightDelta < 0 ? '-' : '+'}${weightDeltaFormatted.value}`
+                        : '—'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 pr-3 font-sans font-semibold text-zinc-700 dark:text-zinc-300">0–60 mph</td>
+                    <td className="py-2.5 px-3 text-zinc-600 dark:text-zinc-400">{baseCar.acceleration060}s</td>
+                    <td className="py-2.5 px-3 font-bold text-zinc-900 dark:text-white">{metricsDelta.tuned060}s</td>
+                    <td className={`py-2.5 pl-3 text-right font-bold ${metricsDelta.tuned060 < baseCar.acceleration060 ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'}`}>
+                      {metricsDelta.tuned060 < baseCar.acceleration060
+                        ? `-${(baseCar.acceleration060 - metricsDelta.tuned060).toFixed(2)}s`
+                        : '—'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 pr-3 font-sans font-semibold text-zinc-700 dark:text-zinc-300">1/4 Mile</td>
+                    <td className="py-2.5 px-3 text-zinc-600 dark:text-zinc-400">{baseCar.quarterMile}s</td>
+                    <td className="py-2.5 px-3 font-bold text-zinc-900 dark:text-white">{metricsDelta.tunedQuarterMile}s</td>
+                    <td className={`py-2.5 pl-3 text-right font-bold ${metricsDelta.tunedQuarterMile < baseCar.quarterMile ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'}`}>
+                      {metricsDelta.tunedQuarterMile < baseCar.quarterMile
+                        ? `-${(baseCar.quarterMile - metricsDelta.tunedQuarterMile).toFixed(2)}s`
+                        : '—'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 pr-3 font-sans font-semibold text-zinc-700 dark:text-zinc-300">Top Speed</td>
+                    <td className="py-2.5 px-3 text-zinc-600 dark:text-zinc-400">
+                      {formatSpeed(baseCar.maxSpeed, unitSystem).value} {formatSpeed(baseCar.maxSpeed, unitSystem).label}
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-zinc-900 dark:text-white">
+                      {formatSpeed(metricsDelta.tunedMaxSpeed, unitSystem).value} {formatSpeed(metricsDelta.tunedMaxSpeed, unitSystem).label}
+                    </td>
+                    <td className={`py-2.5 pl-3 text-right font-bold ${metricsDelta.tunedMaxSpeed > baseCar.maxSpeed ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'}`}>
+                      {metricsDelta.tunedMaxSpeed > baseCar.maxSpeed
+                        ? `+${formatSpeed(metricsDelta.tunedMaxSpeed, unitSystem).value - formatSpeed(baseCar.maxSpeed, unitSystem).value}`
+                        : '—'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 pr-3 font-sans font-semibold text-zinc-700 dark:text-zinc-300">Downforce</td>
+                    <td className="py-2.5 px-3 text-zinc-600 dark:text-zinc-400">
+                      {formatDownforce(baseCar.downforce, unitSystem).value} {formatDownforce(baseCar.downforce, unitSystem).label}
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-zinc-900 dark:text-white">
+                      {formatDownforce(metricsDelta.tunedDownforce, unitSystem).value} {formatDownforce(metricsDelta.tunedDownforce, unitSystem).label}
+                    </td>
+                    <td className={`py-2.5 pl-3 text-right font-bold ${metricsDelta.downforceLbs > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'}`}>
+                      {metricsDelta.downforceLbs > 0
+                        ? `+${unitSystem === 'metric' ? Math.round(metricsDelta.downforceLbs * 0.453592) : metricsDelta.downforceLbs}`
+                        : '—'}
+                    </td>
+                  </tr>
+                  {baseCar.lapTimeSeconds > 0 && (
+                    <tr>
+                      <td className="py-2.5 pr-3 font-sans font-semibold text-zinc-700 dark:text-zinc-300">Est. Lap Time</td>
+                      <td className="py-2.5 px-3 text-zinc-600 dark:text-zinc-400">{baseCar.lapTime}</td>
+                      <td className="py-2.5 px-3 font-bold text-zinc-900 dark:text-white">{metricsDelta.tunedLapTime}</td>
+                      <td className={`py-2.5 pl-3 text-right font-bold ${metricsDelta.tunedLapSeconds < baseCar.lapTimeSeconds ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'}`}>
+                        {metricsDelta.tunedLapSeconds < baseCar.lapTimeSeconds
+                          ? `-${(baseCar.lapTimeSeconds - metricsDelta.tunedLapSeconds).toFixed(2)}s`
+                          : '—'}
+                      </td>
+                    </tr>
+                  )}
+                  {(() => {
+                    const baseOwn = calculateOwnershipCosts(baseCar);
+                    const tunedOwn = calculateOwnershipCosts(currentTunedCar);
+                    const costHpDelta = tunedOwn.costPerHp - baseOwn.costPerHp;
+                    const maintDelta = tunedOwn.yearlyMaintenanceTotal - baseOwn.yearlyMaintenanceTotal;
+                    return (
+                      <>
+                        <tr>
+                          <td className="py-2.5 pr-3 font-sans font-semibold text-zinc-700 dark:text-zinc-300">Cost / HP</td>
+                          <td className="py-2.5 px-3 text-zinc-600 dark:text-zinc-400">{formatCurrency(baseOwn.costPerHp)}</td>
+                          <td className="py-2.5 px-3 font-bold text-zinc-900 dark:text-white">{formatCurrency(tunedOwn.costPerHp)}</td>
+                          <td className={`py-2.5 pl-3 text-right font-bold ${costHpDelta < 0 ? 'text-emerald-600 dark:text-emerald-400' : costHpDelta > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-400'}`}>
+                            {costHpDelta !== 0 ? `${costHpDelta > 0 ? '+' : '-'}${formatCurrency(Math.abs(costHpDelta))}` : '—'}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-2.5 pr-3 font-sans font-semibold text-zinc-700 dark:text-zinc-300">Yearly Maint.</td>
+                          <td className="py-2.5 px-3 text-zinc-600 dark:text-zinc-400">{formatCurrency(baseOwn.yearlyMaintenanceTotal)}/yr</td>
+                          <td className="py-2.5 px-3 font-bold text-zinc-900 dark:text-white">{formatCurrency(tunedOwn.yearlyMaintenanceTotal)}/yr</td>
+                          <td className={`py-2.5 pl-3 text-right font-bold ${maintDelta > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-400'}`}>
+                            {maintDelta > 0 ? `+${formatCurrency(maintDelta)}` : '—'}
+                          </td>
+                        </tr>
+                      </>
+                    );
+                  })()}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Live Stock vs Tuned Dyno Curve */}
+            <div className="xl:col-span-7 xl:border-l xl:border-zinc-100 xl:dark:border-zinc-800 xl:pl-6">
+              <DynoCurveChart
+                cars={[baseCar, currentTunedCar]}
+                unitSystem={unitSystem}
+                compact
+                title="Stock vs. Tuned Dyno Curve"
+                subtitle="Real-time simulated HP & torque curve gain from your installed upgrades"
+              />
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Live Engine & Exhaust Audio Rev Preview for Tuned Build */}
+      {currentTunedCar && (
+        <EngineAudioRevPanel
+          cars={[currentTunedCar]}
+          defaultExhaustMode={
+            installedUpgrades.some((u) => u.category === 'Performance Exhaust') ? 'titanium' : 'valved'
+          }
+          compact
+        />
+      )}
 
       {/* Interactive Aftermarket Catalog Browser */}
       <div className="bg-white dark:bg-zinc-900 rounded-2xl p-6 border border-zinc-200 dark:border-zinc-800 shadow-2xs transition-colors">
@@ -800,15 +1383,34 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
                 onClick={() => setActiveCategory(cat)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors shrink-0 cursor-pointer ${
                   activeCategory === cat
-                    ? 'bg-red-600 text-white shadow-xs'
+                    ? cat === 'YMM Direct-Fit'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'bg-red-600 text-white shadow-xs'
+                    : cat === 'YMM Direct-Fit'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
                     : 'bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300'
                 }`}
               >
-                {cat}
+                {cat === 'YMM Direct-Fit'
+                  ? `YMM Direct-Fit (${ymmUpgradesForActiveCar.length})`
+                  : cat}
               </button>
             ))}
           </div>
         </div>
+
+        {/* Empty state for YMM Direct-Fit if chassis has no YMM entries yet */}
+        {filteredUpgrades.length === 0 && (
+          <div className="mt-6 p-8 text-center rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50/50 dark:bg-zinc-950/40">
+            <Wrench className="w-7 h-7 text-zinc-400 mx-auto mb-2" />
+            <p className="text-sm font-bold text-zinc-800 dark:text-zinc-200">
+              No direct-fit YMM catalog parts matched {baseCar.year} {baseCar.make} {baseCar.model} yet
+            </p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+              Browse the YMM Parts Finder tab to send any vehicle-specific part straight into this garage, or switch to All upgrades.
+            </p>
+          </div>
+        )}
 
         {/* Upgrade Cards Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-6">
@@ -828,18 +1430,28 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
                 }`}
               >
                 {/* Image & Badge Strip */}
-                <div className="relative aspect-[16/9] bg-zinc-900 overflow-hidden">
+                <div className="relative aspect-[4/3] bg-zinc-950 overflow-hidden">
                   <img
-                    src={upgrade.imageUrl}
+                    src={upgrade.imageUrl || getAccuratePartImage(upgrade.category, upgrade.name)}
                     alt={upgrade.name}
                     referrerPolicy="no-referrer"
                     onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = 'https://images.unsplash.com/photo-1617814076367-b759c7d7e738?auto=format&fit=crop&w=800&q=80';
+                      const fallback = getAccuratePartImage(upgrade.category, upgrade.name);
+                      if (e.currentTarget.src !== fallback) {
+                        e.currentTarget.src = fallback;
+                      }
                     }}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />
-                  <div className="absolute top-2 left-2 bg-zinc-900/90 text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider font-mono">
-                    {upgrade.category}
+                  <div className="absolute top-2 left-2 flex items-center gap-1.5">
+                    <span className="bg-zinc-900/90 text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider font-mono">
+                      {upgrade.category}
+                    </span>
+                    {upgrade.source === 'ymm' && (
+                      <span className="bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider font-mono">
+                        YMM Direct-Fit
+                      </span>
+                    )}
                   </div>
                   <div className="absolute top-2 right-2 bg-red-600 text-white font-mono text-xs font-bold px-2.5 py-0.5 rounded shadow-xs">
                     {formatCurrency(upgrade.price)}
@@ -849,9 +1461,16 @@ export const BuildYourOwnView: React.FC<BuildYourOwnViewProps> = ({
                 {/* Content Details */}
                 <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
                   <div>
-                    <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-tight block">
-                      {upgrade.brand}
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-tight truncate">
+                        {upgrade.brand}
+                      </span>
+                      {upgrade.sku && (
+                        <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 shrink-0">
+                          SKU: {upgrade.sku}
+                        </span>
+                      )}
+                    </div>
                     <h4 className="font-bold text-sm text-zinc-900 dark:text-white leading-snug line-clamp-2 mt-0.5">
                       {upgrade.name}
                     </h4>

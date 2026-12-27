@@ -80,18 +80,18 @@ export function convertYmmToCar(params: {
     category = existingMatch.category;
     transmission = existingMatch.transmission;
   } else {
-    // Determine category, era-accurate physics, and authentic original sticker price
+    // Determine category, era-accurate physics, and realistic current market price (2025/2026)
     const lowerMake = cleanMake.toLowerCase();
     const lowerModel = cleanModel.toLowerCase();
     const lowerBody = (bodyType || '').toLowerCase();
 
-    // Specific Legendary Vehicles with Verified Historical Pricing & Specs
+    // Specific Legendary & Collector Vehicles with Current Market Pricing & Specs
     if (lowerModel.includes('carrera gt')) {
       category = 'Supercar';
       hp = hp || 603;
       torque = 435;
       weight = 3042;
-      price = 440000;
+      price = 1280000;
       acceleration060 = 3.5;
       quarterMile = 11.2;
       maxSpeed = 205;
@@ -105,7 +105,7 @@ export function convertYmmToCar(params: {
       hp = hp || 887;
       torque = 944;
       weight = 3690;
-      price = 845000;
+      price = 1720000;
       acceleration060 = 2.2;
       quarterMile = 9.8;
       maxSpeed = 214;
@@ -119,7 +119,7 @@ export function convertYmmToCar(params: {
       hp = hp || 950;
       torque = 664;
       weight = 3495;
-      price = 1420000;
+      price = 3550000;
       acceleration060 = 2.4;
       quarterMile = 9.7;
       maxSpeed = 218;
@@ -133,7 +133,7 @@ export function convertYmmToCar(params: {
       hp = hp || 651;
       torque = 485;
       weight = 3260;
-      price = 659330;
+      price = 3650000;
       acceleration060 = 3.1;
       quarterMile = 11.0;
       maxSpeed = 221;
@@ -147,7 +147,7 @@ export function convertYmmToCar(params: {
       hp = hp || 471;
       torque = 426;
       weight = 2754;
-      price = 400000;
+      price = 2650000;
       acceleration060 = 3.8;
       quarterMile = 11.5;
       maxSpeed = 201;
@@ -161,7 +161,7 @@ export function convertYmmToCar(params: {
       hp = hp || 903;
       torque = 664;
       weight = 3280;
-      price = 1150000;
+      price = 1680000;
       acceleration060 = 2.6;
       quarterMile = 9.8;
       maxSpeed = 217;
@@ -175,7 +175,7 @@ export function convertYmmToCar(params: {
       hp = hp || 618;
       torque = 479;
       weight = 2509;
-      price = 815000;
+      price = 18500000;
       acceleration060 = 3.2;
       quarterMile = 11.1;
       maxSpeed = 240;
@@ -189,7 +189,7 @@ export function convertYmmToCar(params: {
       hp = hp || 563;
       torque = 354;
       weight = 3263;
-      price = 375000;
+      price = cleanTrim.toLowerCase().includes('nürburgring') || cleanTrim.toLowerCase().includes('nurburgring') ? 1280000 : 795000;
       acceleration060 = 3.6;
       quarterMile = 11.4;
       maxSpeed = 202;
@@ -203,7 +203,7 @@ export function convertYmmToCar(params: {
       hp = hp || 1001;
       torque = 922;
       weight = 4162;
-      price = 1700000;
+      price = 1780000;
       acceleration060 = 2.5;
       quarterMile = 10.1;
       maxSpeed = 253;
@@ -218,7 +218,7 @@ export function convertYmmToCar(params: {
         hp = hp || 550;
         torque = 500;
         weight = 3485;
-        price = 149995;
+        price = 375000;
         acceleration060 = 3.4;
         quarterMile = 11.2;
         maxSpeed = 205;
@@ -232,7 +232,7 @@ export function convertYmmToCar(params: {
         hp = hp || 660;
         torque = 550;
         weight = 3354;
-        price = 500000;
+        price = 925000;
         acceleration060 = 2.9;
         quarterMile = 10.8;
         maxSpeed = 216;
@@ -248,7 +248,7 @@ export function convertYmmToCar(params: {
         hp = hp || 320;
         torque = 315;
         weight = 3417;
-        price = 42800;
+        price = 94000;
         acceleration060 = 4.6;
         quarterMile = 13.1;
         maxSpeed = 155;
@@ -262,7 +262,7 @@ export function convertYmmToCar(params: {
         hp = hp || 382;
         torque = 368;
         weight = 3400;
-        price = 58550;
+        price = year >= 2023 ? 54500 : 46500;
         acceleration060 = 3.9;
         quarterMile = 12.1;
         maxSpeed = 160;
@@ -278,7 +278,7 @@ export function convertYmmToCar(params: {
         hp = hp || 290;
         torque = 224;
         weight = 3064;
-        price = 84000;
+        price = year >= 2002 ? 122000 : 88000;
         acceleration060 = 4.8;
         quarterMile = 13.3;
         maxSpeed = 175;
@@ -292,7 +292,7 @@ export function convertYmmToCar(params: {
         hp = hp || 600;
         torque = 492;
         weight = 3895;
-        price = 171495;
+        price = year >= 2022 ? 208000 : 138000;
         acceleration060 = 2.7;
         quarterMile = 10.8;
         maxSpeed = 191;
@@ -307,7 +307,7 @@ export function convertYmmToCar(params: {
       hp = hp || 195;
       torque = 130;
       weight = 2639;
-      price = 24000;
+      price = year <= 2001 ? 52000 : 47500;
       acceleration060 = 6.2;
       quarterMile = 14.8;
       maxSpeed = 145;
@@ -321,7 +321,7 @@ export function convertYmmToCar(params: {
       hp = hp || 327;
       torque = 293;
       weight = 3439;
-      price = year >= 1999 ? 52000 : 45000;
+      price = year >= 1999 ? 165000 : 56000;
       acceleration060 = 4.6;
       quarterMile = 12.8;
       maxSpeed = 165;
@@ -335,7 +335,7 @@ export function convertYmmToCar(params: {
       hp = hp || 276;
       torque = 232;
       weight = 2800;
-      price = 35000;
+      price = cleanTrim.toLowerCase().includes('spirit r') ? 92000 : 46000;
       acceleration060 = 4.9;
       quarterMile = 13.5;
       maxSpeed = 160;
@@ -347,7 +347,7 @@ export function convertYmmToCar(params: {
     } else if (lowerMake.includes('ferrari') || lowerMake.includes('lamborghini') || lowerMake.includes('mclaren')) {
       category = 'Supercar';
       hp = hp || 680;
-      price = year < 2005 ? 190000 : year < 2015 ? 240000 : 310000;
+      price = year < 2005 ? 175000 : year < 2015 ? 205000 : year < 2021 ? 255000 : 325000;
       weight = 3300;
       acceleration060 = 2.8;
       quarterMile = 10.4;
@@ -357,9 +357,20 @@ export function convertYmmToCar(params: {
       lapTimeSeconds = 425.1;
     } else if (lowerMake.includes('porsche')) {
       category = lowerModel.includes('gt3') || lowerModel.includes('rs') ? 'Track Special' : 'Sports Car';
-      if (year <= 2005) {
+      if (year <= 1998) {
+        hp = hp || 408;
+        price = 152000; // Air-cooled 964/993 market average
+        weight = 3040;
+        acceleration060 = 4.3;
+        quarterMile = 12.3;
+        maxSpeed = 180;
+        downforce = 280;
+        lapTime = '7:58.00';
+        lapTimeSeconds = 478.0;
+        transmission = '6-Speed Manual';
+      } else if (year <= 2005) {
         hp = hp || 381;
-        price = 89000;
+        price = lowerModel.includes('gt3') || lowerModel.includes('turbo') ? 105000 : 41000;
         weight = 3040;
         acceleration060 = 4.3;
         quarterMile = 12.3;
@@ -370,7 +381,9 @@ export function convertYmmToCar(params: {
         transmission = '6-Speed Manual';
       } else {
         hp = hp || 475;
-        price = year < 2015 ? 105000 : 145000;
+        price = lowerModel.includes('gt3')
+          ? (year >= 2022 ? 238000 : 168000)
+          : (year < 2015 ? 78000 : year < 2020 ? 108000 : 148000);
         weight = 3280;
         acceleration060 = 3.2;
         quarterMile = 11.2;
@@ -382,7 +395,7 @@ export function convertYmmToCar(params: {
     } else if (lowerMake.includes('tesla') || lowerMake.includes('rivian') || lowerMake.includes('lucid')) {
       category = 'Electric/EV';
       hp = hp || 650;
-      price = 98000;
+      price = year < 2020 ? 31000 : year < 2023 ? 49000 : 71000;
       weight = 4600;
       acceleration060 = 2.5;
       quarterMile = 10.2;
@@ -393,7 +406,9 @@ export function convertYmmToCar(params: {
     } else if (lowerMake.includes('dodge') || (lowerMake.includes('ford') && lowerModel.includes('mustang')) || (lowerMake.includes('chevrolet') && lowerModel.includes('camaro'))) {
       category = 'Muscle';
       hp = hp || 485;
-      price = year < 1995 ? 19000 : year < 2005 ? 27000 : year < 2015 ? 38000 : 58000;
+      price = lowerModel.includes('viper')
+        ? (year >= 2013 ? 162000 : 72000)
+        : (year < 1995 ? 24000 : year < 2005 ? 26500 : year < 2015 ? 31000 : year < 2021 ? 42000 : 56000);
       weight = 3850;
       acceleration060 = 4.1;
       quarterMile = 12.2;
@@ -404,7 +419,7 @@ export function convertYmmToCar(params: {
     } else if (lowerBody.includes('sedan') || lowerModel.includes('m3') || lowerModel.includes('m5') || lowerModel.includes('amg')) {
       category = 'Performance Sedan';
       hp = hp || 470;
-      price = year < 1995 ? 42000 : year < 2005 ? 54000 : year < 2015 ? 68000 : 82000;
+      price = year < 1995 ? 54000 : year < 2005 ? 39000 : year < 2015 ? 36000 : year < 2021 ? 54000 : 74000;
       weight = 3900;
       acceleration060 = 3.6;
       quarterMile = 11.7;
@@ -415,7 +430,7 @@ export function convertYmmToCar(params: {
     } else if (lowerBody.includes('hatch') || lowerModel.includes('type r') || lowerModel.includes('gti')) {
       category = 'Hot Hatch';
       hp = hp || 315;
-      price = year < 2005 ? 22000 : year < 2015 ? 31000 : 44000;
+      price = year < 2005 ? 29000 : year < 2015 ? 19500 : year < 2022 ? 33500 : 44500;
       weight = 3180;
       acceleration060 = 4.9;
       quarterMile = 13.5;
@@ -425,7 +440,7 @@ export function convertYmmToCar(params: {
       lapTimeSeconds = 464.8;
     } else {
       hp = hp || 382;
-      price = year < 1995 ? 26000 : year < 2005 ? 34000 : year < 2015 ? 46000 : 62000;
+      price = year < 1995 ? 32000 : year < 2005 ? 26000 : year < 2015 ? 33000 : year < 2021 ? 44500 : 57500;
       weight = 3400;
       acceleration060 = 3.9;
       quarterMile = 12.2;

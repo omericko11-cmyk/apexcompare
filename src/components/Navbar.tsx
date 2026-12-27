@@ -1,6 +1,6 @@
 import React from 'react';
 import { UnitSystem } from '../types';
-import { Gauge, Wrench, Plus, RefreshCw, Car as CarIcon, Sparkles, Database, Moon, Sun, Code2 } from 'lucide-react';
+import { Gauge, Plus, Sparkles, Moon, Sun } from 'lucide-react';
 
 export type NavTab = 'cars' | 'parts' | 'ymm' | 'build' | 'html';
 
@@ -17,6 +17,14 @@ interface NavbarProps {
   onOpenAiCarModal?: () => void;
 }
 
+const NAV_ITEMS: { id: NavTab; label: string }[] = [
+  { id: 'cars', label: 'Cars' },
+  { id: 'parts', label: 'Parts' },
+  { id: 'ymm', label: 'YMM Finder' },
+  { id: 'build', label: 'Build' },
+  { id: 'html', label: 'HTML Studio' }
+];
+
 export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   onTabChange,
@@ -25,198 +33,134 @@ export const Navbar: React.FC<NavbarProps> = ({
   isDarkMode,
   onToggleTheme,
   onOpenAddModal,
-  onResetToPresets,
-  onOpenImageSettings,
   onOpenAiCarModal
 }) => {
   return (
-    <header className="sticky top-0 z-40 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 shadow-xs transition-colors">
-      {/* Racing Red Top Accent Line */}
-      <div className="h-1 bg-linear-to-r from-red-600 via-red-500 to-red-700 w-full" />
+    <header className="sticky top-0 z-40 bg-white/92 dark:bg-zinc-950/92 backdrop-blur-xl border-b border-zinc-200/90 dark:border-zinc-800/90 shadow-2xs transition-colors">
+      {/* Motorsport Crimson-to-Amber Top Racing Stripe */}
+      <div className="h-[3px] bg-linear-to-r from-red-700 via-red-500 to-amber-500 w-full" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo & Brand */}
-          <div className="flex items-center gap-3">
-            <div 
-              id="app-brand-logo-box" 
-              className="w-10 h-10 rounded-xl bg-linear-to-br from-red-600 to-red-700 text-white flex items-center justify-center shadow-md shadow-red-600/30 ring-1 ring-red-400/40 relative overflow-hidden group cursor-pointer hover:scale-105 transition-all"
-              title="ApexCompare GT Studio"
-            >
-              <div className="absolute inset-0 bg-radial-[at_top_left] from-white/30 via-transparent to-black/20 pointer-events-none" />
-              <div className="relative flex items-center justify-center">
-                <Gauge className="w-5 h-5 text-white drop-shadow-xs transition-transform group-hover:rotate-12 duration-300" />
-                <span className="absolute -bottom-1 -right-1 w-2 h-2 bg-amber-400 rounded-full border border-red-800 shadow-xs" title="Peak RPM" />
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-black text-xl tracking-tight text-zinc-900 dark:text-white font-condensed uppercase">
-                  Apex<span className="text-red-600">Compare</span>
-                </span>
-                <span className="bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-400 text-[10px] font-bold px-1.5 py-0.5 rounded border border-red-200 dark:border-red-900/50 uppercase tracking-widest">
-                  GT Studio
-                </span>
-              </div>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 hidden sm:block">
-                Benchmarking Cars & Aftermarket Performance Parts
-              </p>
-            </div>
-          </div>
-
-          {/* Center Tabs: Cars vs Parts vs YMM Finder vs Build Your Own */}
-          <div 
-            onWheel={(e) => {
-              if (e.deltaY !== 0) {
-                e.currentTarget.scrollLeft += e.deltaY;
-              }
-            }}
-            className="flex items-center p-1 bg-zinc-100 dark:bg-zinc-800/90 rounded-xl border border-zinc-200 dark:border-zinc-700/80 overflow-x-auto custom-scrollbar touch-pan-x flex-nowrap max-w-[50vw] sm:max-w-none scroll-smooth"
+        <div className="flex items-center justify-between gap-6 lg:gap-8 h-16">
+          {/* Zone 1: Clean single-line brand wordmark */}
+          <button
+            type="button"
+            id="app-brand-logo-box"
+            onClick={() => onTabChange('cars')}
+            className="flex items-center gap-2.5 shrink-0 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 rounded-lg"
+            title="ApexCompare GT Studio"
           >
-            <button
-              id="tab-cars-btn"
-              onClick={() => onTabChange('cars')}
-              className={`flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
-                activeTab === 'cars'
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60'
-              }`}
-            >
-              <CarIcon className="w-4 h-4" />
-              <span>Cars</span>
-            </button>
+            <span className="w-8 h-8 rounded-lg bg-linear-to-br from-red-600 to-rose-700 text-white flex items-center justify-center shadow-sm shadow-red-600/30 group-hover:scale-105 group-hover:shadow-md group-hover:shadow-red-600/40 transition-all">
+              <Gauge className="w-4 h-4" />
+            </span>
+            <span className="font-black italic text-xl tracking-tight text-zinc-900 dark:text-white font-condensed uppercase whitespace-nowrap">
+              Apex<span className="bg-linear-to-r from-red-600 to-amber-500 dark:from-red-500 dark:to-amber-400 bg-clip-text text-transparent">Compare</span>
+            </span>
+          </button>
 
-            <button
-              id="tab-parts-btn"
-              onClick={() => onTabChange('parts')}
-              className={`flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
-                activeTab === 'parts'
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60'
-              }`}
-            >
-              <Wrench className="w-4 h-4" />
-              <span>Parts</span>
-            </button>
+          {/* Zone 2: Clean typographic navigation links (Desktop) */}
+          <nav
+            aria-label="Primary navigation"
+            className="hidden md:flex items-center gap-6 lg:gap-8 h-full"
+          >
+            {NAV_ITEMS.map((item) => {
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  id={`tab-${item.id}-btn`}
+                  type="button"
+                  onClick={() => onTabChange(item.id)}
+                  className={`relative h-full inline-flex items-center text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    isActive
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {isActive && (
+                    <span className="absolute inset-x-0 bottom-0 h-[2.5px] bg-linear-to-r from-red-600 to-amber-500 rounded-full shadow-[0_0_8px_rgba(220,38,38,0.55)]" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
-            <button
-              id="tab-ymm-btn"
-              onClick={() => onTabChange('ymm')}
-              className={`flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
-                activeTab === 'ymm'
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60'
-              }`}
-            >
-              <Database className="w-4 h-4" />
-              <span>YMM Finder</span>
-            </button>
-
-            <button
-              id="tab-build-btn"
-              onClick={() => onTabChange('build')}
-              className={`flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
-                activeTab === 'build'
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60'
-              }`}
-            >
-              <Sparkles className="w-4 h-4 text-amber-400" />
-              <span>Build Your Own</span>
-            </button>
-
-            <button
-              id="tab-html-btn"
-              onClick={() => onTabChange('html')}
-              className={`flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
-                activeTab === 'html'
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60'
-              }`}
-            >
-              <Code2 className="w-4 h-4 text-emerald-400" />
-              <span>HTML & JS Studio</span>
-            </button>
-          </div>
-
-          {/* Right Utilities */}
-          <div className="flex items-center gap-2">
-            {/* Dark Mode Toggle */}
-            <button
-              id="toggle-dark-mode-btn"
-              onClick={onToggleTheme}
-              title={`Switch to ${isDarkMode ? 'Light Mode' : 'Dark Mode'}`}
-              className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 shadow-2xs transition-all cursor-pointer"
-            >
-              {isDarkMode ? (
-                <Sun className="w-3.5 h-3.5 text-amber-400" />
-              ) : (
-                <Moon className="w-3.5 h-3.5 text-zinc-600" />
-              )}
-              <span className="hidden md:inline uppercase text-[10px]">{isDarkMode ? 'LIGHT' : 'DARK'}</span>
-            </button>
-
-            {/* CarImagery API Settings trigger */}
-            <button
-              id="open-image-settings-btn"
-              onClick={onOpenImageSettings}
-              title="CarImagery API Live Gateway & Vehicle Photography"
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-950/70 text-red-700 dark:text-red-400 transition-all shadow-2xs cursor-pointer"
-            >
-              <CarIcon className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
-              <span className="flex items-center gap-1">
-                <span>CarImagery API</span>
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" title="API Online" />
-              </span>
-            </button>
-
-            {/* Unit System Toggle (Metric vs Imperial) */}
+          {/* Zone 3: Compact global preferences + 1 primary action */}
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
               id="toggle-unit-system-btn"
+              type="button"
               onClick={onToggleUnit}
               title={`Switch to ${unitSystem === 'imperial' ? 'Metric (km/h, kg, Nm)' : 'Imperial (mph, lbs, lb-ft)'}`}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 shadow-2xs transition-all cursor-pointer"
+              className="h-9 px-2.5 inline-flex items-center justify-center text-xs font-bold font-mono tabular-nums rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 hover:border-red-400/70 dark:hover:border-red-500/50 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Gauge className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
-              <span className="uppercase text-[11px] font-mono">{unitSystem === 'imperial' ? 'IMP' : 'METRIC'}</span>
+              {unitSystem === 'imperial' ? 'IMP' : 'METRIC'}
             </button>
 
-            {/* Custom Item Add */}
-            {(activeTab === 'cars' || activeTab === 'parts') && (
+            <button
+              id="toggle-dark-mode-btn"
+              type="button"
+              onClick={onToggleTheme}
+              title={`Switch to ${isDarkMode ? 'Light Mode' : 'Dark Mode'}`}
+              aria-label={`Switch to ${isDarkMode ? 'Light Mode' : 'Dark Mode'}`}
+              className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 hover:border-red-400/70 dark:hover:border-red-500/50 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 transition-colors shrink-0 cursor-pointer"
+            >
+              {isDarkMode ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-zinc-600" />
+              )}
+            </button>
+
+            {activeTab === 'parts' ? (
               <button
                 id="navbar-add-btn"
+                type="button"
                 onClick={onOpenAddModal}
-                className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-zinc-900 dark:bg-zinc-800 text-white hover:bg-zinc-800 dark:hover:bg-zinc-700 shadow-2xs transition-all cursor-pointer"
+                className="h-9 px-3.5 inline-flex items-center gap-1.5 text-xs font-bold rounded-lg bg-linear-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-sm shadow-red-600/25 hover:shadow-md hover:shadow-red-600/35 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>{activeTab === 'cars' ? 'Add Car' : 'Add Part'}</span>
+                <span>Add Part</span>
               </button>
-            )}
-
-            {/* AI Instant Car Add */}
-            {activeTab === 'cars' && onOpenAiCarModal && (
+            ) : onOpenAiCarModal ? (
               <button
                 id="navbar-ai-add-car-btn"
+                type="button"
                 onClick={onOpenAiCarModal}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-linear-to-r from-red-600 to-amber-600 hover:from-red-700 hover:to-amber-700 text-white shadow-2xs shadow-red-600/20 transition-all cursor-pointer border border-amber-400/30"
+                className="h-9 px-3.5 inline-flex items-center gap-1.5 text-xs font-bold rounded-lg bg-linear-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-sm shadow-red-600/25 hover:shadow-md hover:shadow-red-600/35 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
                 title="Type any car name and AI will generate and add it"
               >
-                <Sparkles className="w-3.5 h-3.5 text-amber-300 fill-amber-300 animate-pulse" />
+                <Sparkles className="w-3.5 h-3.5 text-amber-200" />
                 <span>AI Add Car</span>
               </button>
-            )}
-
-            {/* Reset / Reload presets */}
-            <button
-              id="reset-presets-btn"
-              onClick={onResetToPresets}
-              title="Reset comparison slots"
-              className="p-2 text-zinc-500 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-zinc-800 rounded-lg transition-colors border border-transparent hover:border-red-100 cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
+            ) : null}
           </div>
         </div>
+
+        {/* Mobile navigation row (< md only) */}
+        <nav
+          aria-label="Mobile navigation"
+          className="flex md:hidden items-center gap-5 overflow-x-auto custom-scrollbar border-t border-zinc-100 dark:border-zinc-800/80 py-2.5 -mx-4 px-4"
+        >
+          {NAV_ITEMS.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onTabChange(item.id)}
+                className={`text-xs font-semibold whitespace-nowrap shrink-0 pb-0.5 transition-colors cursor-pointer ${
+                  isActive
+                    ? 'text-red-600 dark:text-red-400 border-b-2 border-red-600 dark:border-red-500'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
       </div>
     </header>
   );

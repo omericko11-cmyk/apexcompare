@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Car, CarPart, UnitSystem } from './types';
+import { Car, CarPart, UnitSystem, SavedBuild, SavedMatchup, AftermarketUpgrade } from './types';
 import { INITIAL_CARS, CAR_PRESET_COMPARISONS } from './data/carsData';
 import { INITIAL_PARTS, PART_PRESET_COMPARISONS } from './data/partsData';
 import { Navbar, NavTab } from './components/Navbar';
 import { CarComparisonView } from './components/CarComparisonView';
 import { PartComparisonView } from './components/PartComparisonView';
-import { BuildYourOwnView } from './components/BuildYourOwnView';
+import { BuildYourOwnView, PendingYmmInstall, SharedBuildPayload } from './components/BuildYourOwnView';
 import { YmmCatalogView } from './components/YmmCatalogView';
 import { HtmlJsStudioView } from './components/HtmlJsStudioView';
 import { CarSelectorModal } from './components/CarSelectorModal';
@@ -14,6 +14,7 @@ import { AddCarModal } from './components/AddCarModal';
 import { AddPartModal } from './components/AddPartModal';
 import { AiCarModal } from './components/AiCarModal';
 import { CarImageSettingsModal } from './components/CarImageSettingsModal';
+import { buildShareUrl, parseShareUrl, ShareBuildConfig } from './utils/shareState';
 import { 
   Car as CarIcon, 
   Wrench, 
@@ -27,51 +28,114 @@ import {
   ChevronRight,
   Sparkles,
   RefreshCw,
-  CheckCircle2
+  CheckCircle2,
+  Plus,
+  RotateCcw,
+  Image as ImageIcon
 } from 'lucide-react';
 
-export default function App() {
-  const [allCars, setAllCars] = useState<Car[]>(() => {
-    try {
-      const saved = localStorage.getItem('apex_all_cars');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length >= INITIAL_CARS.length) {
+const FLEET_DATA_VERSION = '2026-market-avg-v3';
+
+function withPhotoRev(car: Car): Car {
+  if (car.imageUrl.startsWith('/cars/') && !car.imageUrl.includes('?v=')) {
+    return { ...car, imageUrl: `${car.imageUrl}?v=${FLEET_DATA_VERSION}` };
+  }
+  return car;
+}
+
+function loadHydratedCars(): Car[] {
+  const freshBuiltIns = INITIAL_CARS.map(withPhotoRev);
+  const builtInIds = new Set(freshBuiltIns.map(c => c.id));
+  try {
+    const saved = localStorage.getItem('apex_all_cars');
+    const savedVer = localStorage.getItem('apex_fleet_version');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        if (savedVer === FLEET_DATA_VERSION && parsed.length >= freshBuiltIns.length) {
           return parsed;
         }
+        // Preserve user-added custom, AI, YMM, and tuned cars while refreshing built-in market prices & model-year photos
+        const userCars = parsed.filter((c: Car) => c && c.id && !builtInIds.has(c.id));
+        const merged = [...userCars, ...freshBuiltIns];
+        localStorage.setItem('apex_all_cars', JSON.stringify(merged));
+        localStorage.setItem('apex_fleet_version', FLEET_DATA_VERSION);
+        return merged;
       }
-    } catch (e) {
-      console.warn('Failed to parse cached cars:', e);
     }
-    return INITIAL_CARS;
+    localStorage.setItem('apex_fleet_version', FLEET_DATA_VERSION);
+  } catch (e) {
+    console.warn('Failed to parse cached cars:', e);
+  }
+  return freshBuiltIns;
+}
+
+export default function App() {
+  // Parse shareable URL state once on boot (if present)
+  const initialShared = React.useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    return parseShareUrl(window.location.search);
+  }, []);
+
+  const [allCars, setAllCars] = useState<Car[]>(() => {
+    const hydrated = loadHydratedCars();
+    if (initialShared?.customCars && initialShared.customCars.length > 0) {
+      const existingIds = new Set(hydrated.map((c) => c.id));
+      const extras = initialShared.customCars.filter((c) => !existingIds.has(c.id));
+      return [...extras, ...hydrated];
+    }
+    return hydrated;
   });
   const [allParts, setAllParts] = useState<CarPart[]>(INITIAL_PARTS);
 
-  // Default comparison slots
+  // Default comparison slots hydrated from shared URL or latest fleet prices & photos
   const [selectedCars, setSelectedCars] = useState<(Car | null)[]>(() => {
-    try {
-      const saved = localStorage.getItem('apex_all_cars');
-      if (saved) {
-        const parsed: Car[] = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          const c0 = parsed.find(c => c.id === 'porsche-911-gt3-rs') || INITIAL_CARS[0];
-          const c1 = parsed.find(c => c.id === 'corvette-z06-c8') || INITIAL_CARS[1];
-          const c2 = parsed.find(c => c.id === 'mclaren-750s') || INITIAL_CARS[8];
-          return [c0, c1, c2];
-        }
-      }
-    } catch {}
-    return [INITIAL_CARS[0], INITIAL_CARS[1], INITIAL_CARS[8]];
+    const hydrated = loadHydratedCars();
+    const pool =
+      initialShared?.customCars && initialShared.customCars.length > 0
+        ? [...initialShared.customCars, ...hydrated]
+        : hydrated;
+
+    if (initialShared?.carIds && initialShared.carIds.length > 0) {
+      const resolved = initialShared.carIds
+        .map((id) => pool.find((c) => c.id === id) || null)
+        .filter((c): c is Car => c !== null);
+      if (resolved.length >= 2) return resolved;
+      if (resolved.length === 1) return [resolved[0], null];
+    }
+
+    const c0 = pool.find(c => c.id === 'porsche-911-gt3-rs') || pool[0];
+    const c1 = pool.find(c => c.id === 'corvette-z06-c8') || pool[1];
+    const c2 = pool.find(c => c.id === 'mclaren-750s') || pool[8];
+    return [c0, c1, c2];
   });
 
-  const [selectedParts, setSelectedParts] = useState<(CarPart | null)[]>([
-    INITIAL_PARTS[0], // Brembo GT BBK
-    INITIAL_PARTS[1], // StopTech Trophy Sport
-    INITIAL_PARTS[2]  // PowerStop Track Day
-  ]);
+  const [selectedParts, setSelectedParts] = useState<(CarPart | null)[]>(() => {
+    if (initialShared?.partIds && initialShared.partIds.length > 0) {
+      const resolved = initialShared.partIds
+        .map((id) => INITIAL_PARTS.find((p) => p.id === id) || null)
+        .filter((p): p is CarPart => p !== null);
+      if (resolved.length >= 2) return resolved;
+      if (resolved.length === 1) return [resolved[0], null];
+    }
+    return [
+      INITIAL_PARTS[0], // Brembo GT BBK
+      INITIAL_PARTS[1], // StopTech Trophy Sport
+      INITIAL_PARTS[2]  // PowerStop Track Day
+    ];
+  });
 
-  const [activeTab, setActiveTab] = useState<NavTab>('cars');
+  const [activeTab, setActiveTab] = useState<NavTab>(() => {
+    if (initialShared?.tab) return initialShared.tab;
+    if (initialShared?.buildBaseCarId) return 'build';
+    if (initialShared?.partIds && initialShared.partIds.length > 0 && !initialShared?.carIds) {
+      return 'parts';
+    }
+    return 'cars';
+  });
+
   const [unitSystem, setUnitSystem] = useState<UnitSystem>(() => {
+    if (initialShared?.unitSystem) return initialShared.unitSystem;
     const saved = localStorage.getItem('apex_unit_system');
     return (saved === 'imperial' || saved === 'metric') ? saved : 'metric';
   });
@@ -111,12 +175,68 @@ export default function App() {
   const [isAddPartOpen, setIsAddPartOpen] = useState(false);
   const [isImageSettingsOpen, setIsImageSettingsOpen] = useState(false);
   const [shareToast, setShareToast] = useState(false);
-  const [buildBaseCarId, setBuildBaseCarId] = useState<string | undefined>(undefined);
+  const [buildBaseCarId, setBuildBaseCarId] = useState<string | undefined>(
+    initialShared?.buildBaseCarId
+  );
+  const [sharedBuildState] = useState<SharedBuildPayload | null>(() => {
+    if (!initialShared?.buildBaseCarId) return null;
+    return {
+      baseCarId: initialShared.buildBaseCarId,
+      upgradeIds: initialShared.buildModIds || [],
+      buildName: initialShared.buildName,
+      nonce: 1
+    };
+  });
+  const [currentBuildConfig, setCurrentBuildConfig] = useState<ShareBuildConfig>({
+    baseCarId: initialShared?.buildBaseCarId || 'toyota-gr-supra-30',
+    upgradeIds: initialShared?.buildModIds || ['up-ex-akrapovic-ti', 'up-wh-bbs-fir', 'up-aero-apr-gt250'],
+    buildName: initialShared?.buildName || 'Apex Stage 2 Spec'
+  });
+  const [pendingYmmInstall, setPendingYmmInstall] = useState<PendingYmmInstall | null>(null);
+
+  // Local browser persistence: Saved Custom Builds Garage & Favorite Matchups
+  const [savedBuilds, setSavedBuilds] = useState<SavedBuild[]>(() => {
+    try {
+      const raw = localStorage.getItem('apex_saved_builds');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  const [savedMatchups, setSavedMatchups] = useState<SavedMatchup[]>(() => {
+    try {
+      const raw = localStorage.getItem('apex_saved_matchups');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
 
   // Automatic CarImagery API sync state
   const [carImagerySyncStatus, setCarImagerySyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [carImageryCount, setCarImageryCount] = useState<number>(0);
-  const [syncToastMessage, setSyncToastMessage] = useState<string | null>(null);
+  const [syncToastMessage, setSyncToastMessage] = useState<string | null>(() => {
+    if (!initialShared) return null;
+    if (initialShared.buildBaseCarId) return 'Loaded shared custom build from link';
+    if (initialShared.partIds && initialShared.partIds.length > 0 && initialShared.tab === 'parts') {
+      return `Loaded shared ${initialShared.partIds.length}-part comparison from link`;
+    }
+    if (initialShared.carIds && initialShared.carIds.length > 0) {
+      return `Loaded shared ${initialShared.carIds.length}-car comparison from link`;
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    if (!initialShared) return;
+    const timer = setTimeout(() => setSyncToastMessage(null), 5000);
+    return () => clearTimeout(timer);
+  }, [initialShared]);
 
   // Automatically query CarImagery API upon loading the site & support manual refresh
   const runCarImagerySync = async (isManual = false) => {
@@ -379,17 +499,102 @@ export default function App() {
 
   // Tuned build to comparison bridge
   const handleSendBuildToComparison = (tunedCar: Car) => {
-    // Add to allCars if not already present
-    setAllCars(prev => [tunedCar, ...prev.filter(c => c.id !== tunedCar.id)]);
+    // Add to allCars if not already present and persist locally
+    setAllCars(prev => {
+      const next = [tunedCar, ...prev.filter(c => c.id !== tunedCar.id)];
+      try {
+        localStorage.setItem('apex_all_cars', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
     
-    // Replace slot 0 or slot 1 with tunedCar, keeping comparison alive
+    // Replace slot 0 with tunedCar, keeping comparison alive
     const updated = [...selectedCars];
     updated[0] = tunedCar;
     setSelectedCars(updated);
 
-    // Switch tab to cars so user sees the comparison!
+    // Switch tab to cars so user sees the comparison
     setActiveTab('cars');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Direct Stock vs. Tuned head-to-head comparison bridge
+  const handleCompareStockVsTuned = (stockCar: Car, tunedCar: Car) => {
+    setAllCars(prev => {
+      const next = [tunedCar, ...prev.filter(c => c.id !== tunedCar.id)];
+      try {
+        localStorage.setItem('apex_all_cars', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setSelectedCars([stockCar, tunedCar]);
+    setActiveTab('cars');
+    setSyncToastMessage(`Loaded Stock vs. Tuned: ${stockCar.model}`);
+    setTimeout(() => setSyncToastMessage(null), 3500);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Save custom build to localStorage Garage
+  const handleSaveBuild = (build: SavedBuild) => {
+    setSavedBuilds(prev => {
+      const next = [build, ...prev.filter(b => b.id !== build.id)];
+      try {
+        localStorage.setItem('apex_saved_builds', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    // Also ensure tunedCar is available in allCars so it can be picked or loaded in matchups
+    setAllCars(prev => {
+      const next = [build.tunedCar, ...prev.filter(c => c.id !== build.tunedCar.id)];
+      try {
+        localStorage.setItem('apex_all_cars', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setSyncToastMessage(`Saved "${build.buildName}" to your browser garage`);
+    setTimeout(() => setSyncToastMessage(null), 3500);
+  };
+
+  const handleDeleteSavedBuild = (buildId: string) => {
+    setSavedBuilds(prev => {
+      const next = prev.filter(b => b.id !== buildId);
+      try {
+        localStorage.setItem('apex_saved_builds', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  // Save favorite car matchup to localStorage
+  const handleSaveCurrentMatchup = (title: string) => {
+    const active = selectedCars.filter((c): c is Car => c !== null);
+    if (active.length < 2) return;
+    const newMatchup: SavedMatchup = {
+      id: `matchup-${Date.now()}`,
+      title: title || active.map(c => c.model).join(' vs '),
+      description: `${active.length} vehicles`,
+      carIds: active.map(c => c.id),
+      createdAt: new Date().toLocaleDateString()
+    };
+    setSavedMatchups(prev => {
+      const next = [newMatchup, ...prev];
+      try {
+        localStorage.setItem('apex_saved_matchups', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setSyncToastMessage(`Saved matchup "${newMatchup.title}"`);
+    setTimeout(() => setSyncToastMessage(null), 3000);
+  };
+
+  const handleDeleteSavedMatchup = (id: string) => {
+    setSavedMatchups(prev => {
+      const next = prev.filter(m => m.id !== id);
+      try {
+        localStorage.setItem('apex_saved_matchups', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
   };
 
   // YMM vehicle to car comparison bridge
@@ -432,6 +637,37 @@ export default function App() {
     setActiveTab('build');
     setSyncToastMessage(`🔧 Loaded ${car.year} ${car.make} ${car.model} into Virtual Performance Garage!`);
     setTimeout(() => setSyncToastMessage(null), 4000);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Direct YMM part(s) -> Build Your Own Garage installation bridge
+  const handleInstallYmmUpgradesInGarage = (car: Car, upgrades: AftermarketUpgrade[]) => {
+    setAllCars(prev => {
+      const next = [car, ...prev.filter(c => c.id !== car.id)];
+      try {
+        localStorage.setItem('apex_all_cars', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
+    const boundUpgrades = upgrades.map(u => ({
+      ...u,
+      compatibleCarIds: [car.id]
+    }));
+
+    setBuildBaseCarId(car.id);
+    setPendingYmmInstall({
+      carId: car.id,
+      upgrades: boundUpgrades,
+      nonce: Date.now()
+    });
+    setActiveTab('build');
+    setSyncToastMessage(
+      boundUpgrades.length === 1
+        ? `Installed "${boundUpgrades[0].name}" onto ${car.year} ${car.make} ${car.model} in Garage`
+        : `Installed ${boundUpgrades.length} YMM direct-fit parts onto ${car.year} ${car.make} ${car.model} in Garage`
+    );
+    setTimeout(() => setSyncToastMessage(null), 4500);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -486,33 +722,61 @@ export default function App() {
   };
 
   const handleResetAllCarImages = () => {
+    const freshBuiltIns = INITIAL_CARS.map(withPhotoRev);
     try {
       localStorage.removeItem('apex_all_cars');
+      localStorage.setItem('apex_fleet_version', FLEET_DATA_VERSION);
     } catch {}
-    setAllCars(INITIAL_CARS);
+    setAllCars(freshBuiltIns);
     setSelectedCars(prev => prev.map(c => {
       if (!c) return null;
-      const initial = INITIAL_CARS.find(ic => ic.id === c.id);
+      const initial = freshBuiltIns.find(ic => ic.id === c.id);
       return initial || c;
     }));
   };
 
   const handleResetToDefaults = () => {
     if (activeTab === 'cars') {
-      setSelectedCars([INITIAL_CARS[0], INITIAL_CARS[1], INITIAL_CARS[8]]);
+      const freshBuiltIns = INITIAL_CARS.map(withPhotoRev);
+      setSelectedCars([freshBuiltIns[0], freshBuiltIns[1], freshBuiltIns[8]]);
     } else if (activeTab === 'parts') {
       setSelectedParts([INITIAL_PARTS[0], INITIAL_PARTS[1], INITIAL_PARTS[2]]);
     }
   };
 
-  const handleShare = () => {
-    navigator.clipboard?.writeText(window.location.href);
+  const handleShare = (overrideTab?: NavTab) => {
+    const shareUrl = buildShareUrl(
+      {
+        activeTab,
+        unitSystem,
+        selectedCars,
+        selectedParts,
+        buildConfig: currentBuildConfig
+      },
+      overrideTab
+    );
+
+    try {
+      window.history.replaceState(null, '', shareUrl);
+    } catch {
+      // Safe fallback inside restricted iframes
+    }
+
+    navigator.clipboard?.writeText(shareUrl).catch(() => {});
     setShareToast(true);
+    setSyncToastMessage(
+      (overrideTab || activeTab) === 'build'
+        ? 'Shareable build link copied (loads exact car + mods)'
+        : (overrideTab || activeTab) === 'parts'
+        ? 'Shareable parts comparison link copied'
+        : 'Shareable car comparison link copied'
+    );
     setTimeout(() => setShareToast(false), 2500);
+    setTimeout(() => setSyncToastMessage(null), 3500);
   };
 
   return (
-    <div className="min-h-screen bg-zinc-100/70 dark:bg-black text-zinc-900 dark:text-zinc-100 flex flex-col selection:bg-red-600 selection:text-white transition-colors duration-200">
+    <div className="min-h-screen apex-canvas text-zinc-900 dark:text-zinc-100 flex flex-col selection:bg-red-600 selection:text-white transition-colors duration-200">
       {/* Top Navigation */}
       <Navbar
         activeTab={activeTab}
@@ -530,95 +794,128 @@ export default function App() {
         onOpenAiCarModal={() => handleOpenAiCarModal()}
       />
 
-      {/* Hero Strip with Red Racing DNA */}
-      <div className="bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 transition-colors">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-400 text-xs font-bold uppercase tracking-wider mb-2 border border-red-200 dark:border-red-900/50">
-                <Flame className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
-                <span>
-                  {activeTab === 'build'
-                    ? 'Virtual Dyno & Aftermarket Garage'
-                    : activeTab === 'ymm'
-                    ? 'Relational Automotive Parts Architecture'
-                    : 'Performance Benchmarking Laboratory'}
-                </span>
+      {/* Editorial Motorsport Hero Command Header */}
+      <div className="apex-hero-flare relative overflow-hidden border-b border-zinc-200/90 dark:border-zinc-800/90 transition-colors">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9 relative">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="min-w-0">
+              <div className="text-[11px] font-mono font-bold uppercase tracking-[0.18em] text-red-600 dark:text-red-400 mb-1.5">
+                ApexCompare GT Studio · Market Average Pricing
               </div>
-              <h1 className="text-3xl sm:text-4xl font-extrabold text-zinc-900 dark:text-white font-condensed tracking-tight uppercase">
+              <h1 className="text-3xl sm:text-4xl font-black italic text-zinc-900 dark:text-white font-condensed tracking-tight uppercase text-balance leading-[1.05]">
                 {activeTab === 'cars' ? (
-                  <>Compare <span className="text-red-600">Supercars & Sports Vehicles</span></>
+                  <>Compare <span className="bg-linear-to-r from-red-600 via-rose-500 to-amber-500 dark:from-red-500 dark:via-rose-400 dark:to-amber-400 bg-clip-text text-transparent">Supercars &amp; Sports Vehicles</span></>
                 ) : activeTab === 'parts' ? (
-                  <>Compare <span className="text-red-600">Aftermarket Performance Parts</span></>
+                  <>Compare <span className="bg-linear-to-r from-red-600 via-rose-500 to-amber-500 dark:from-red-500 dark:via-rose-400 dark:to-amber-400 bg-clip-text text-transparent">Aftermarket Performance Parts</span></>
                 ) : activeTab === 'ymm' ? (
-                  <>Year-Make-Model <span className="text-red-600">Cascading Parts Finder</span></>
+                  <>Year-Make-Model <span className="bg-linear-to-r from-red-600 via-rose-500 to-amber-500 dark:from-red-500 dark:via-rose-400 dark:to-amber-400 bg-clip-text text-transparent">Parts Finder</span></>
                 ) : activeTab === 'build' ? (
-                  <>Build Your Own <span className="text-red-600">Custom Tuned Vehicle</span></>
+                  <>Build Your Own <span className="bg-linear-to-r from-red-600 via-rose-500 to-amber-500 dark:from-red-500 dark:via-rose-400 dark:to-amber-400 bg-clip-text text-transparent">Custom Tuned Vehicle</span></>
                 ) : (
-                  <>HTML, CSS & JavaScript <span className="text-red-600">Standalone Studio</span></>
+                  <>HTML, CSS &amp; JavaScript <span className="bg-linear-to-r from-red-600 via-rose-500 to-amber-500 dark:from-red-500 dark:via-rose-400 dark:to-amber-400 bg-clip-text text-transparent">Studio</span></>
                 )}
               </h1>
-              <p className="text-zinc-600 dark:text-zinc-400 text-sm sm:text-base max-w-2xl mt-1">
+              <p className="text-zinc-600 dark:text-zinc-400 text-sm max-w-2xl mt-2 leading-relaxed">
                 {activeTab === 'cars'
-                  ? 'Benchmark price, horsepower, torque, top speed, curb weight, and power-to-weight ratio side-by-side with verified track metrics.'
+                  ? 'Benchmark horsepower, torque, top speed, curb weight, aerodynamic downforce, track lap times, and market average values side-by-side.'
                   : activeTab === 'parts'
-                  ? 'Evaluate aftermarket components by retail price, verified customer review metrics, durability ratings, build metallurgy, and real-world dyno gains.'
+                  ? 'Evaluate aftermarket upgrades by retail price, durability, metallurgy, verified ratings, and dyno gains.'
                   : activeTab === 'ymm'
-                  ? 'Hierarchical YMM relational filtering across recent years (2024–2026), makes, consumer & EV models, trims, part categories, and stock photo CDN queries.'
+                  ? 'Filter vehicles and compatible components across years, makes, models, and trims.'
                   : activeTab === 'build'
-                  ? 'Select a factory base chassis, install performance exhausts, forged wheels, wings, turbos and coilovers, and view live physics and budget recalculations.'
-                  : 'Pure semantic HTML5 markup, responsive CSS styling, and dynamic vanilla JavaScript engine with 0 external dependencies and live browser sandbox.'}
+                  ? 'Pick a base chassis, install performance upgrades, and inspect live dyno and budget recalculations.'
+                  : 'Inspect, preview, and export the standalone HTML5, CSS, and JavaScript version of this studio.'}
               </p>
 
-              {/* CarImagery API Automatic Load Status Indicator */}
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300">
-                  <span className={`w-2 h-2 rounded-full ${
-                    carImagerySyncStatus === 'syncing' ? 'bg-amber-500 animate-ping' : 'bg-emerald-500'
-                  }`} />
-                  <span className="font-semibold text-[11px]">
-                    {carImagerySyncStatus === 'syncing' 
-                      ? 'CarImagery API: Automatically connecting on load...' 
-                      : `CarImagery API: Active (${carImageryCount || INITIAL_CARS.length} OEM vehicle images synced)`}
-                  </span>
-                </div>
+              {/* Unboxed quiet metadata line for CarImagery status & feedback */}
+              <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
+                <span className="tabular-nums font-medium">
+                  {carImagerySyncStatus === 'syncing'
+                    ? 'Syncing OEM vehicle photos...'
+                    : `${carImageryCount || INITIAL_CARS.length} OEM vehicle photos synced`}
+                </span>
+                <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                <span className="tabular-nums">2025/2026 Market Average Values</span>
+                <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
                 <button
                   id="re-sync-car-imagery-btn"
+                  type="button"
                   onClick={() => runCarImagerySync(true)}
                   disabled={carImagerySyncStatus === 'syncing'}
-                  className="inline-flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 font-semibold transition-colors disabled:opacity-50 cursor-pointer"
-                  title="Re-query CarImagery API for fresh CDN photos"
+                  className="inline-flex items-center gap-1 text-zinc-700 dark:text-zinc-300 hover:text-red-600 dark:hover:text-red-400 font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                  title="Re-query CarImagery API for fresh photos"
                 >
                   <RefreshCw className={`w-3 h-3 ${carImagerySyncStatus === 'syncing' ? 'animate-spin text-red-600' : ''}`} />
-                  <span>{carImagerySyncStatus === 'syncing' ? 'Syncing...' : 'Refresh CarImagery'}</span>
+                  <span>{carImagerySyncStatus === 'syncing' ? 'Refreshing...' : 'Refresh photos'}</span>
                 </button>
                 {syncToastMessage && (
-                  <span className="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-md font-semibold animate-in fade-in">
-                    {syncToastMessage}
-                  </span>
+                  <>
+                    <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-medium animate-in fade-in">
+                      {syncToastMessage}
+                    </span>
+                  </>
                 )}
               </div>
             </div>
 
-            {/* Quick Share & Print Actions */}
-            <div className="flex items-center gap-2 self-start md:self-auto">
+            {/* Contextual Workspace Utilities */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {activeTab === 'cars' && (
+                <button
+                  id="header-add-custom-car-btn"
+                  type="button"
+                  onClick={() => setIsAddCarOpen(true)}
+                  className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border border-zinc-200/90 dark:border-zinc-700/80 bg-white/85 dark:bg-zinc-900/85 hover:border-red-400/70 dark:hover:border-red-500/50 hover:bg-white dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 shadow-2xs transition-all whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
+                  <span>Add Custom</span>
+                </button>
+              )}
+
+              <button
+                id="open-image-settings-btn"
+                type="button"
+                onClick={() => setIsImageSettingsOpen(true)}
+                className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border border-zinc-200/90 dark:border-zinc-700/80 bg-white/85 dark:bg-zinc-900/85 hover:border-red-400/70 dark:hover:border-red-500/50 hover:bg-white dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 shadow-2xs transition-all whitespace-nowrap cursor-pointer"
+                title="CarImagery API Gateway & Vehicle Photography"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
+                <span>CarImagery</span>
+              </button>
+
+              {(activeTab === 'cars' || activeTab === 'parts') && (
+                <button
+                  id="reset-presets-btn"
+                  type="button"
+                  onClick={handleResetToDefaults}
+                  className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border border-zinc-200/90 dark:border-zinc-700/80 bg-white/85 dark:bg-zinc-900/85 hover:border-red-400/70 dark:hover:border-red-500/50 hover:bg-white dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 shadow-2xs transition-all whitespace-nowrap cursor-pointer"
+                  title="Reset comparison slots"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
+                  <span>Reset</span>
+                </button>
+              )}
+
               <button
                 id="print-comparison-btn"
+                type="button"
                 onClick={() => window.print()}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition-colors cursor-pointer"
+                className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold border border-zinc-200/90 dark:border-zinc-700/80 bg-white/85 dark:bg-zinc-900/85 hover:border-red-400/70 dark:hover:border-red-500/50 hover:bg-white dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 shadow-2xs transition-all whitespace-nowrap cursor-pointer"
                 title="Print or save as PDF"
               >
-                <Printer className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
-                <span>Print Spec Sheet</span>
+                <Printer className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
+                <span>Print</span>
               </button>
 
               <button
                 id="share-comparison-btn"
-                onClick={handleShare}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white shadow-xs transition-colors cursor-pointer"
+                type="button"
+                onClick={() => handleShare()}
+                className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg text-xs font-bold border border-zinc-900 dark:border-zinc-200 bg-zinc-900 dark:bg-zinc-100 hover:bg-red-600 hover:border-red-600 dark:hover:bg-red-500 dark:hover:border-red-500 dark:hover:text-white text-white dark:text-zinc-900 shadow-2xs transition-all whitespace-nowrap cursor-pointer"
               >
-                <Share2 className="w-4 h-4" />
-                <span>{shareToast ? 'Link Copied!' : 'Share Specs'}</span>
+                <Share2 className="w-3.5 h-3.5" />
+                <span>{shareToast ? 'Link Copied' : 'Share'}</span>
               </button>
             </div>
           </div>
@@ -639,6 +936,9 @@ export default function App() {
             onOpenAddCustomCar={() => setIsAddCarOpen(true)}
             onUpdateCarImage={handleUpdateCarImage}
             onOpenAiAddCar={handleOpenAiCarModal}
+            savedMatchups={savedMatchups}
+            onSaveCurrentMatchup={handleSaveCurrentMatchup}
+            onDeleteSavedMatchup={handleDeleteSavedMatchup}
           />
         )}
 
@@ -654,7 +954,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'ymm' && (
+        <div className={activeTab === 'ymm' ? 'block' : 'hidden'}>
           <YmmCatalogView
             unitSystem={unitSystem}
             onSendToPartComparison={(part) => {
@@ -663,17 +963,31 @@ export default function App() {
             }}
             onSendToCarComparison={handleAddYmmCarToComparison}
             onSendToBuildYourOwn={handleAddYmmCarToBuild}
+            onInstallPartInGarage={(car, upgrade) =>
+              handleInstallYmmUpgradesInGarage(car, [upgrade])
+            }
+            onInstallAllPartsInGarage={(car, upgrades) =>
+              handleInstallYmmUpgradesInGarage(car, upgrades)
+            }
           />
-        )}
+        </div>
 
         {activeTab === 'build' && (
           <BuildYourOwnView
             allCars={allCars}
             unitSystem={unitSystem}
             onSendBuildToComparison={handleSendBuildToComparison}
+            onCompareStockVsTuned={handleCompareStockVsTuned}
             onOpenAddCustomCar={() => setIsAddCarOpen(true)}
             selectedBaseCarId={buildBaseCarId}
             onSelectBaseCarId={(id) => setBuildBaseCarId(id)}
+            savedBuilds={savedBuilds}
+            onSaveBuild={handleSaveBuild}
+            onDeleteSavedBuild={handleDeleteSavedBuild}
+            pendingYmmInstall={pendingYmmInstall}
+            sharedBuildState={sharedBuildState}
+            onBuildConfigChange={setCurrentBuildConfig}
+            onShareBuildLink={() => handleShare('build')}
           />
         )}
 

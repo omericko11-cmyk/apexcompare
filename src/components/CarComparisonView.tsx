@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Car, UnitSystem } from '../types';
+import { Car, UnitSystem, SavedMatchup } from '../types';
 import { 
   formatPrice, 
   formatSpeed, 
@@ -33,11 +33,16 @@ import {
   Flag,
   ChevronLeft,
   ChevronRight,
-  Sparkles
+  Sparkles,
+  Bookmark,
+  Trash2
 } from 'lucide-react';
 import { CAR_PRESET_COMPARISONS } from '../data/carsData';
-import { LapTimeComparisonChart } from './LapTimeComparisonChart';
+import { PerformanceAnalyticsPanel } from './PerformanceAnalyticsPanel';
 import { DragRaceSimulation } from './DragRaceSimulation';
+import { OwnershipCostPanel } from './OwnershipCostPanel';
+import { EngineAudioRevPanel } from './EngineAudioRevPanel';
+import { calculateOwnershipCosts, getOwnershipWinners } from '../utils/ownershipCosts';
 
 interface CarComparisonViewProps {
   selectedCars: (Car | null)[];
@@ -50,6 +55,9 @@ interface CarComparisonViewProps {
   onOpenAddCustomCar: () => void;
   onUpdateCarImage?: (carId: string, newUrl: string) => void;
   onOpenAiAddCar?: (slotIndex?: number) => void;
+  savedMatchups?: SavedMatchup[];
+  onSaveCurrentMatchup?: (title: string) => void;
+  onDeleteSavedMatchup?: (id: string) => void;
 }
 
 export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
@@ -62,12 +70,17 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
   onLoadPreset,
   onOpenAddCustomCar,
   onUpdateCarImage,
-  onOpenAiAddCar
+  onOpenAiAddCar,
+  savedMatchups = [],
+  onSaveCurrentMatchup,
+  onDeleteSavedMatchup
 }) => {
   const [viewMode, setViewMode] = useState<'table' | 'visual' | 'drag'>('table');
   const [highlightWinners, setHighlightWinners] = useState(true);
   const [syncingCarId, setSyncingCarId] = useState<string | null>(null);
   const [syncedCarToast, setSyncedCarToast] = useState<{ id: string; message: string } | null>(null);
+  const [matchupTab, setMatchupTab] = useState<'featured' | 'saved'>('featured');
+  const [matchupSavedToast, setMatchupSavedToast] = useState(false);
 
   // Horizontal scroll refs
   const presetsScrollRef = useRef<HTMLDivElement>(null);
@@ -122,6 +135,7 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
   // Active non-null cars
   const activeCars = selectedCars.filter((c): c is Car => c !== null);
   const winners = getCarWinners(activeCars);
+  const ownershipWinners = getOwnershipWinners(activeCars);
 
   // Maximum benchmark values for visual bars
   const maxBenchmarkHp = Math.max(1050, ...activeCars.map(c => c.hp));
@@ -131,152 +145,229 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
 
   return (
     <div className="space-y-8 pb-16">
-      {/* Preset Comparison Ribbon */}
-      <div className="bg-white dark:bg-zinc-900 rounded-2xl p-4 sm:p-5 border border-zinc-200 dark:border-zinc-800 shadow-xs transition-colors">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-3">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse" />
-            <h3 className="font-bold text-sm text-zinc-900 dark:text-white uppercase tracking-wider font-condensed">
-              Featured Head-to-Head Matchups
-            </h3>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Quick load curated battles:</span>
-            <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-700">
-              <button
-                id="scroll-presets-left"
-                onClick={() => scrollPresets('left')}
-                className="p-1 rounded hover:bg-white dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 hover:text-red-600 transition-colors cursor-pointer"
-                title="Scroll matchups left"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                id="scroll-presets-right"
-                onClick={() => scrollPresets('right')}
-                className="p-1 rounded hover:bg-white dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 hover:text-red-600 transition-colors cursor-pointer"
-                title="Scroll matchups right"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
+      {/* Preset & Saved Matchups Ribbon */}
+      <div className="bg-white/95 dark:bg-zinc-900/95 rounded-2xl border border-zinc-200/90 dark:border-zinc-800 shadow-sm overflow-hidden transition-colors">
+        <div className="h-[2px] bg-linear-to-r from-red-600 via-amber-500 to-transparent" />
+        <div className="p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
+            <div className="flex items-center gap-3">
+              <div className="flex p-0.5 bg-zinc-100 dark:bg-zinc-800/90 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-semibold">
+                <button
+                  id="matchups-tab-featured"
+                  type="button"
+                  onClick={() => setMatchupTab('featured')}
+                  className={`px-3 py-1 rounded-md transition-all whitespace-nowrap cursor-pointer ${
+                    matchupTab === 'featured'
+                      ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-white shadow-xs'
+                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                  }`}
+                >
+                  Featured Matchups
+                </button>
+                <button
+                  id="matchups-tab-saved"
+                  type="button"
+                  onClick={() => setMatchupTab('saved')}
+                  className={`px-3 py-1 rounded-md transition-all whitespace-nowrap cursor-pointer ${
+                    matchupTab === 'saved'
+                      ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-white shadow-xs'
+                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                  }`}
+                >
+                  Saved ({savedMatchups.length})
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {onSaveCurrentMatchup && activeCars.length >= 2 && (
+                <button
+                  id="save-current-matchup-btn"
+                  type="button"
+                  onClick={() => {
+                    const defaultTitle = activeCars.map(c => c.model).slice(0, 3).join(' vs ');
+                    onSaveCurrentMatchup(defaultTitle);
+                    setMatchupSavedToast(true);
+                    setMatchupTab('saved');
+                    setTimeout(() => setMatchupSavedToast(false), 2500);
+                  }}
+                  className="h-8 px-3 rounded-lg text-xs font-semibold border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 hover:border-red-400/70 dark:hover:border-red-500/50 hover:bg-white dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
+                  title="Save the current set of compared cars to your browser"
+                >
+                  <Bookmark className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
+                  <span>{matchupSavedToast ? 'Matchup Saved' : 'Save Matchup'}</span>
+                </button>
+              )}
+
+              <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-700">
+                <button
+                  id="scroll-presets-left"
+                  type="button"
+                  onClick={() => scrollPresets('left')}
+                  className="p-1.5 rounded hover:bg-white dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 hover:text-red-600 transition-colors cursor-pointer"
+                  title="Scroll matchups left"
+                  aria-label="Scroll matchups left"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  id="scroll-presets-right"
+                  type="button"
+                  onClick={() => scrollPresets('right')}
+                  className="p-1.5 rounded hover:bg-white dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 hover:text-red-600 transition-colors cursor-pointer"
+                  title="Scroll matchups right"
+                  aria-label="Scroll matchups right"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div 
-          ref={presetsScrollRef}
-          onWheel={handleHorizontalWheel}
-          className="flex gap-2.5 overflow-x-auto custom-scrollbar touch-pan-x pb-2 scroll-smooth"
-        >
-          {CAR_PRESET_COMPARISONS.map((preset, idx) => (
-            <button
-              key={idx}
-              id={`car-preset-${idx}`}
-              onClick={() => onLoadPreset(preset.carIds)}
-              className="text-left p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-red-500 dark:hover:border-red-500 hover:bg-red-50/40 dark:hover:bg-red-950/20 transition-all group shrink-0 min-w-[240px] sm:min-w-[280px] bg-white dark:bg-zinc-900 cursor-pointer shadow-2xs"
-            >
-              <div className="text-xs font-bold text-zinc-900 dark:text-white group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors line-clamp-1">
-                {preset.title}
+          <div 
+            ref={presetsScrollRef}
+            onWheel={handleHorizontalWheel}
+            className="flex gap-3 overflow-x-auto custom-scrollbar touch-pan-x pb-1.5 scroll-smooth"
+          >
+            {matchupTab === 'featured' ? (
+              CAR_PRESET_COMPARISONS.map((preset, idx) => (
+                <button
+                  key={idx}
+                  id={`car-preset-${idx}`}
+                  type="button"
+                  onClick={() => onLoadPreset(preset.carIds)}
+                  className="apex-card-lift text-left p-3.5 rounded-xl border border-zinc-200/90 dark:border-zinc-800 hover:border-red-500/70 dark:hover:border-red-500/60 hover:bg-red-50/40 dark:hover:bg-red-950/20 hover:shadow-md hover:shadow-red-600/10 group shrink-0 min-w-[235px] sm:min-w-[265px] bg-zinc-50/70 dark:bg-zinc-950/60 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-zinc-900 dark:text-white group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors line-clamp-1">
+                      {preset.title}
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400 group-hover:text-red-500 shrink-0 transition-colors" />
+                  </div>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-1 mt-1">
+                    {preset.description}
+                  </p>
+                </button>
+              ))
+            ) : savedMatchups.length === 0 ? (
+              <div className="w-full py-5 px-4 text-center rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 text-xs text-zinc-500 dark:text-zinc-400">
+                No saved matchups yet. Select 2 or more cars and click “Save Matchup” to bookmark your favorite battles locally.
               </div>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-1 mt-0.5">
-                {preset.description}
-              </p>
-            </button>
-          ))}
+            ) : (
+              savedMatchups.map((matchup) => (
+                <div
+                  key={matchup.id}
+                  className="apex-card-lift flex items-start justify-between gap-2 p-3.5 rounded-xl border border-zinc-200/90 dark:border-zinc-800 hover:border-red-500/70 dark:hover:border-red-500/60 hover:shadow-md hover:shadow-red-600/10 shrink-0 min-w-[240px] sm:min-w-[270px] bg-zinc-50/70 dark:bg-zinc-950/60"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onLoadPreset(matchup.carIds)}
+                    className="text-left flex-1 min-w-0 cursor-pointer group"
+                  >
+                    <div className="text-xs font-bold text-zinc-900 dark:text-white group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors line-clamp-1">
+                      {matchup.title}
+                    </div>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-1 mt-1">
+                      {matchup.description} · {matchup.createdAt}
+                    </p>
+                  </button>
+                  {onDeleteSavedMatchup && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSavedMatchup(matchup.id)}
+                      className="p-1 rounded-md text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0 cursor-pointer"
+                      title="Delete saved matchup"
+                      aria-label={`Delete ${matchup.title}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
 
       {/* Control Bar: View toggles & slot count */}
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-zinc-900 px-5 py-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xs transition-colors">
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-bold uppercase text-zinc-500 dark:text-zinc-400 tracking-wider">
-            Comparing {activeCars.length} of {selectedCars.length} Vehicles
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-white/95 dark:bg-zinc-900/95 px-4 sm:px-5 py-3.5 rounded-2xl border border-zinc-200/90 dark:border-zinc-800 shadow-sm transition-colors">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-mono tabular-nums whitespace-nowrap">
+            {activeCars.length}/{selectedCars.length} Active Slots
           </span>
+
+          <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700 hidden sm:inline">·</span>
 
           <button
             id="toggle-winner-highlight"
             onClick={() => setHighlightWinners(!highlightWinners)}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+            className={`h-8 flex items-center gap-1.5 px-3 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
               highlightWinners
-                ? 'bg-red-600 text-white shadow-xs'
+                ? 'bg-linear-to-r from-red-600 to-rose-600 text-white shadow-sm shadow-red-600/25'
                 : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'
             }`}
           >
             <Trophy className="w-3.5 h-3.5" />
-            <span>{highlightWinners ? 'Best Specs Highlighted' : 'Highlight Best Specs'}</span>
+            <span>{highlightWinners ? 'Winners Highlighted' : 'Highlight Winners'}</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Table vs Visual Bar View */}
-          <div className="flex p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg border border-zinc-200 dark:border-zinc-700">
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Table vs Visual Bar vs Drag View */}
+          <div className="flex p-1 bg-zinc-100 dark:bg-zinc-800/90 rounded-xl border border-zinc-200 dark:border-zinc-700">
             <button
               id="view-table-btn"
               onClick={() => setViewMode('table')}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                 viewMode === 'table' 
                   ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-white shadow-xs' 
                   : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
               }`}
             >
               <TableProperties className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
-              <span>Full Spec Matrix</span>
+              <span>Spec Matrix</span>
             </button>
             <button
               id="view-visual-btn"
               onClick={() => setViewMode('visual')}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                 viewMode === 'visual' 
                   ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-white shadow-xs' 
                   : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
               }`}
             >
               <BarChart3 className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
-              <span>Performance Gauges</span>
+              <span>Gauges</span>
             </button>
             <button
               id="view-drag-btn"
               onClick={() => setViewMode('drag')}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                 viewMode === 'drag' 
-                  ? 'bg-linear-to-r from-red-600 to-amber-600 text-white shadow-xs' 
+                  ? 'bg-linear-to-r from-red-600 to-amber-500 text-white shadow-sm shadow-red-600/30' 
                   : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
               }`}
             >
-              <Flame className="w-3.5 h-3.5 text-amber-400" />
-              <span>Drag Race Simulator</span>
+              <Flame className="w-3.5 h-3.5" />
+              <span>Race &amp; Track Sim</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            {onOpenAiAddCar && (
-              <button
-                id="comparison-ai-add-car-btn"
-                onClick={() => onOpenAiAddCar()}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-linear-to-r from-red-600 to-amber-600 hover:from-red-700 hover:to-amber-700 text-white rounded-lg text-xs font-bold shadow-xs transition-all cursor-pointer border border-amber-400/30"
-                title="Type any car name and AI will generate and add it"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-300 fill-amber-300" />
-                <span>AI Add Car</span>
-              </button>
-            )}
-
-            {selectedCars.length < 4 && (
-              <button
-                id="add-comparison-slot-btn"
-                onClick={onAddSlot}
-                className="flex items-center gap-1 px-3 py-1.5 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/50 rounded-lg text-xs font-bold hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Slot</span>
-              </button>
-            )}
-          </div>
+          {selectedCars.length < 4 && (
+            <button
+              id="add-comparison-slot-btn"
+              onClick={onAddSlot}
+              className="h-9 flex items-center gap-1.5 px-3.5 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/50 rounded-xl text-xs font-bold hover:bg-red-600 hover:text-white hover:border-red-600 dark:hover:bg-red-600 dark:hover:text-white transition-all whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Slot</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Main Car Cards Header Row */}
-      <section aria-label="Vehicle Slots" className={`grid gap-4 ${
+      {/* Main Car Cards Header Row — Showroom Editorial Cards */}
+      <section aria-label="Vehicle Slots" className={`grid gap-5 ${
         selectedCars.length === 2 ? 'grid-cols-1 md:grid-cols-2' : 
         selectedCars.length === 3 ? 'grid-cols-1 md:grid-cols-3' : 
         'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
@@ -285,147 +376,161 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
           <article
             key={idx}
             id={`car-slot-${idx}`}
-            className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xs overflow-hidden flex flex-col justify-between relative transition-all"
+            className="apex-card-lift group/card bg-white dark:bg-zinc-900/95 rounded-2xl border border-zinc-200/90 dark:border-zinc-800 hover:border-red-500/60 dark:hover:border-red-500/50 shadow-sm hover:shadow-xl hover:shadow-red-600/10 overflow-hidden flex flex-col justify-between relative"
           >
             {car ? (
               <div>
-                {/* Vehicle Image Container */}
-                <figure className="relative aspect-[16/10] sm:h-52 bg-zinc-100 dark:bg-zinc-800 overflow-hidden group m-0">
+                {/* Vehicle Image Container with Editorial Scrim */}
+                <figure className="relative aspect-[16/10] bg-zinc-950 overflow-hidden m-0">
                   <img
                     src={car.imageUrl}
-                    alt={`${car.make} ${car.model}`}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    alt={`${car.year} ${car.make} ${car.model}`}
+                    className="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-500 ease-out"
                     referrerPolicy="no-referrer"
                     onError={(e) => {
                       e.currentTarget.src = 'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1200&q=80';
                     }}
                   />
-                  <div className="absolute top-3 left-3 bg-red-600 text-white text-[10px] font-extrabold uppercase px-2 py-0.5 rounded shadow-xs">
-                    Slot {idx + 1}
-                  </div>
-                  {car.isCarImagerySynced && (
-                    <div className="absolute top-3 left-18 bg-zinc-950/80 text-emerald-400 text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs flex items-center gap-1 backdrop-blur-xs">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      <span>Synced</span>
-                    </div>
-                  )}
-                  {car.badge && (
-                    <div className="absolute top-3 right-3 bg-zinc-950/80 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
-                      {car.badge}
-                    </div>
-                  )}
+                  {/* Measured Bottom Gradient Scrim for Crisp Typography */}
+                  <div className="pointer-events-none absolute inset-0 bg-linear-to-t from-zinc-950/92 via-zinc-950/25 to-zinc-950/20" />
 
-                  {/* CarImagery API Sync Button */}
-                  {onUpdateCarImage && (
+                  {/* Minimal Top-Left Slot Number */}
+                  <div className="absolute top-3 left-3 bg-zinc-950/75 backdrop-blur-md text-white font-mono text-[11px] font-black tracking-widest px-2.5 py-1 rounded-md border border-white/15">
+                    0{idx + 1}
+                  </div>
+
+                  {/* Top-Right Compact Utility Controls */}
+                  <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                    {onUpdateCarImage && (
+                      <button
+                        id={`sync-carimagery-slot-${idx}`}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSyncCarWithCarImagery(car);
+                        }}
+                        disabled={syncingCarId === car.id}
+                        className="h-7 px-2 bg-zinc-950/75 hover:bg-black text-white text-[10px] font-bold rounded-md shadow-sm backdrop-blur-md flex items-center gap-1 transition-all cursor-pointer border border-white/15 hover:border-amber-400/70"
+                        title="Fetch live photo with CarImagery API"
+                      >
+                        <Zap className={`w-3 h-3 text-amber-400 ${syncingCarId === car.id ? 'animate-spin' : ''}`} />
+                        <span>{syncingCarId === car.id ? 'Syncing' : 'Photo'}</span>
+                      </button>
+                    )}
+
                     <button
-                      id={`sync-carimagery-slot-${idx}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleSyncCarWithCarImagery(car);
-                      }}
-                      disabled={syncingCarId === car.id}
-                      className="absolute bottom-2 left-2 px-2.5 py-1 bg-zinc-950/85 hover:bg-black text-white text-[10px] font-bold rounded-lg shadow-sm backdrop-blur-xs flex items-center gap-1 transition-all cursor-pointer border border-white/20 hover:border-red-500"
-                      title="Fetch live photo with CarImagery API"
+                      id={`remove-car-slot-${idx}`}
+                      type="button"
+                      onClick={() => onRemoveSlotCar(idx)}
+                      className="h-7 w-7 inline-flex items-center justify-center bg-zinc-950/75 hover:bg-red-600 text-white rounded-md shadow-sm backdrop-blur-md border border-white/15 transition-colors cursor-pointer"
+                      title="Remove or replace vehicle"
+                      aria-label={`Remove ${car.make} ${car.model}`}
                     >
-                      <Zap className={`w-3 h-3 text-yellow-400 ${syncingCarId === car.id ? 'animate-spin' : ''}`} />
-                      <span>{syncingCarId === car.id ? 'Querying...' : 'CarImagery'}</span>
+                      <X className="w-3.5 h-3.5" />
                     </button>
-                  )}
+                  </div>
 
                   {/* Synced confirmation overlay */}
                   {syncedCarToast?.id === car.id && (
-                    <div className="absolute inset-x-2 bottom-10 bg-emerald-600/95 text-white text-[11px] font-bold py-1 px-2 rounded-lg text-center shadow-lg backdrop-blur-xs animate-in fade-in duration-150">
+                    <div className="absolute inset-x-3 top-12 bg-emerald-600/95 text-white text-[11px] font-bold py-1 px-2.5 rounded-lg text-center shadow-lg backdrop-blur-xs animate-in fade-in duration-150">
                       {syncedCarToast.message}
                     </div>
                   )}
 
-                  {/* Remove / Swap Overlay Button */}
-                  <button
-                    id={`remove-car-slot-${idx}`}
-                    onClick={() => onRemoveSlotCar(idx)}
-                    className="absolute bottom-2 right-2 p-1.5 bg-white/90 dark:bg-zinc-900/90 hover:bg-white dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:text-red-600 rounded-lg shadow-sm backdrop-blur-xs transition-colors cursor-pointer"
-                    title="Remove or replace vehicle"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  {/* Editorial Vehicle Title Overlay on Scrim */}
+                  <div className="absolute inset-x-0 bottom-0 p-4 pt-8">
+                    <div className="text-[11px] font-bold text-red-400 uppercase tracking-[0.14em] drop-shadow-xs">
+                      {car.year} {car.make}
+                    </div>
+                    <h2 className="text-2xl font-black italic text-white font-condensed tracking-tight leading-none mt-0.5 drop-shadow-xs line-clamp-1">
+                      {car.model}
+                    </h2>
+                  </div>
                 </figure>
 
-                {/* Main Specs Quick Banner */}
-                <div className="p-4 border-b border-zinc-100 dark:border-zinc-800">
-                  <div className="text-xs font-bold text-red-600 dark:text-red-400 uppercase tracking-wider">
-                    {car.make}
+                {/* Main Specs Quick Telemetry Block */}
+                <div className="p-4">
+                  {/* Unboxed Trim & Category Line */}
+                  <div className="flex items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400 mb-3">
+                    <span className="truncate font-medium">
+                      {car.trim}
+                      {car.badge ? ` · ${car.badge}` : ''}
+                    </span>
                   </div>
-                  <h2 className="text-xl font-black text-zinc-900 dark:text-white font-condensed tracking-tight leading-tight mt-0.5">
-                    {car.year} {car.model}
-                  </h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 line-clamp-1 mb-2">
-                    {car.trim}
-                  </p>
 
-                  <div className="flex items-baseline justify-between pt-1">
-                    <span className="text-xs text-zinc-400 uppercase font-semibold">MSRP Base</span>
-                    <span className={`text-lg font-bold font-mono ${
-                      highlightWinners && winners.price === car.id ? 'text-emerald-600 dark:text-emerald-400 font-extrabold' : 'text-zinc-900 dark:text-white'
+                  {/* Prominent Market Average Price Row */}
+                  <div className="flex items-baseline justify-between pb-3.5 border-b border-zinc-100 dark:border-zinc-800">
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 uppercase font-bold tracking-wider">
+                      Market Avg
+                    </span>
+                    <span className={`text-xl font-black font-mono tabular-nums tracking-tight ${
+                      highlightWinners && winners.price === car.id
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-zinc-900 dark:text-white'
                     }`}>
                       {formatPrice(car.price)}
                     </span>
                   </div>
 
-                  {/* Lap Time & Downforce Quick Spec Badges */}
-                  <div className="grid grid-cols-2 gap-1.5 mt-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800 text-xs">
-                    <div className="bg-zinc-50 dark:bg-zinc-800/60 rounded-lg p-1.5 px-2 border border-zinc-100 dark:border-zinc-800">
-                      <div className="text-[10px] text-zinc-400 uppercase font-bold flex items-center gap-1">
-                        <Timer className="w-3 h-3 text-red-600 dark:text-red-400" />
-                        Lap Time
+                  {/* Clean Hairline-Divided 3-Column Inline Telemetry Strip */}
+                  <div className="grid grid-cols-3 divide-x divide-zinc-200/80 dark:divide-zinc-800 pt-3.5 text-left">
+                    <div className="pr-2">
+                      <div className="text-[10px] text-zinc-400 dark:text-zinc-500 uppercase font-bold tracking-wider">
+                        Power
                       </div>
-                      <div className={`font-mono text-xs font-extrabold mt-0.5 ${
-                        highlightWinners && winners.lapTime === car.id ? 'text-red-600 dark:text-red-400' : 'text-zinc-900 dark:text-white'
+                      <div className={`font-mono text-xs sm:text-sm font-black tabular-nums mt-0.5 ${
+                        highlightWinners && winners.hp === car.id
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-zinc-900 dark:text-white'
                       }`}>
-                        {car.lapTime || 'N/A'}
-                        {highlightWinners && winners.lapTime === car.id && ' 🏆'}
+                        {formatPower(car.hp, unitSystem)}
                       </div>
                     </div>
-                    <div className="bg-zinc-50 dark:bg-zinc-800/60 rounded-lg p-1.5 px-2 border border-zinc-100 dark:border-zinc-800">
-                      <div className="text-[10px] text-zinc-400 uppercase font-bold flex items-center gap-1">
-                        <Wind className="w-3 h-3 text-blue-600 dark:text-blue-400" />
-                        Aero Downforce
+
+                    <div className="px-2">
+                      <div className="text-[10px] text-zinc-400 dark:text-zinc-500 uppercase font-bold tracking-wider">
+                        0–60
                       </div>
-                      {(() => {
-                        const df = formatDownforce(car.downforce, unitSystem, car.downforceSpeedMph);
-                        const isWin = highlightWinners && winners.downforce === car.id;
-                        return (
-                          <div>
-                            <div className={`font-mono text-xs font-extrabold mt-0.5 ${
-                              isWin ? 'text-blue-600 dark:text-blue-400' : 'text-zinc-900 dark:text-white'
-                            }`}>
-                              {df.value} {df.label} {isWin && ' 🏆'}
-                            </div>
-                            {df.subLabel && (
-                              <div className="text-[9px] text-zinc-400 font-mono">
-                                {df.subLabel}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
+                      <div className={`font-mono text-xs sm:text-sm font-black tabular-nums mt-0.5 ${
+                        highlightWinners && winners.acceleration === car.id
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-zinc-900 dark:text-white'
+                      }`}>
+                        {car.acceleration060}s
+                      </div>
+                    </div>
+
+                    <div className="pl-2">
+                      <div className="text-[10px] text-zinc-400 dark:text-zinc-500 uppercase font-bold tracking-wider">
+                        Lap Time
+                      </div>
+                      <div className={`font-mono text-xs sm:text-sm font-black tabular-nums mt-0.5 truncate ${
+                        highlightWinners && winners.lapTime === car.id
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-zinc-900 dark:text-white'
+                      }`}>
+                        {car.lapTime || 'N/A'}
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="p-8 text-center flex flex-col items-center justify-center min-h-[220px] bg-zinc-50 dark:bg-zinc-900/50 border-2 border-dashed border-zinc-200 dark:border-zinc-800 rounded-2xl m-3">
-                <div className="w-12 h-12 rounded-full bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 flex items-center justify-center mb-3">
+              <div className="p-8 text-center flex flex-col items-center justify-center min-h-[260px] bg-zinc-50/70 dark:bg-zinc-950/40 border-2 border-dashed border-zinc-200 dark:border-zinc-800 rounded-2xl m-3">
+                <div className="w-12 h-12 rounded-xl bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-900/50 flex items-center justify-center mb-3">
                   <Plus className="w-6 h-6" />
                 </div>
-                <div className="font-bold text-zinc-700 dark:text-zinc-300 text-sm">Slot {idx + 1} Empty</div>
-                <p className="text-xs text-zinc-400 mb-4 max-w-[200px]">
-                  Select a car to compare horsepower, torque, top speed, and power-to-weight ratio.
+                <div className="font-bold text-zinc-800 dark:text-zinc-200 text-sm font-condensed uppercase tracking-wide">
+                  Slot 0{idx + 1} Open
+                </div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-4 mt-1 max-w-[200px]">
+                  Add a vehicle to benchmark power, launch, lap times, and market average value.
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     id={`select-car-for-slot-${idx}`}
                     onClick={() => onSelectSlotCar(idx)}
-                    className="px-3.5 py-2 bg-red-600 text-white rounded-lg text-xs font-bold hover:bg-red-700 shadow-xs transition-colors cursor-pointer"
+                    className="px-3.5 py-2 bg-linear-to-r from-red-600 to-rose-600 text-white rounded-lg text-xs font-bold hover:from-red-500 hover:to-rose-500 shadow-sm shadow-red-600/20 transition-all cursor-pointer"
                   >
                     Choose Vehicle
                   </button>
@@ -445,11 +550,11 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
             )}
 
             {car && (
-              <div className="p-3 bg-zinc-50/80 dark:bg-zinc-900/80 border-t border-zinc-100 dark:border-zinc-800 flex gap-2">
+              <div className="px-4 py-3 bg-zinc-50/70 dark:bg-zinc-950/40 border-t border-zinc-100 dark:border-zinc-800/90 flex gap-2">
                 <button
                   id={`change-car-slot-${idx}`}
                   onClick={() => onSelectSlotCar(idx)}
-                  className="flex-1 py-1.5 px-3 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:border-red-400 rounded-lg text-xs font-bold transition-colors text-center cursor-pointer"
+                  className="flex-1 py-2 px-3 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-red-600 hover:text-white hover:border-red-600 dark:hover:bg-red-600 dark:hover:border-red-600 rounded-lg text-xs font-bold transition-all text-center cursor-pointer"
                 >
                   Swap Vehicle
                 </button>
@@ -464,6 +569,16 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
         <div className="space-y-6 animate-in fade-in duration-300">
           <DragRaceSimulation cars={activeCars} unitSystem={unitSystem} />
         </div>
+      )}
+
+      {/* Visual Performance Analytics Suite: Lap Times Bar, Radar Profile, Dyno Curves */}
+      {viewMode !== 'drag' && activeCars.length > 0 && (
+        <PerformanceAnalyticsPanel cars={activeCars} unitSystem={unitSystem} />
+      )}
+
+      {/* Interactive Engine & Exhaust RPM Audio Studio */}
+      {viewMode !== 'drag' && activeCars.length > 0 && (
+        <EngineAudioRevPanel cars={activeCars} />
       )}
 
       {/* Visual Gauges Mode */}
@@ -737,21 +852,22 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
 
       {/* Full Spec Matrix Table */}
       {viewMode === 'table' && (
-        <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xs overflow-hidden transition-colors">
-          <div className="p-5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-white/95 dark:bg-zinc-900/95 rounded-2xl border border-zinc-200/90 dark:border-zinc-800 shadow-sm overflow-hidden transition-colors">
+          <div className="h-[2px] bg-linear-to-r from-red-600 via-amber-500 to-transparent" />
+          <div className="p-5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 className="font-extrabold text-base text-zinc-900 dark:text-white uppercase font-condensed tracking-wide flex items-center gap-2">
+              <h3 className="font-black italic text-lg text-zinc-900 dark:text-white uppercase font-condensed tracking-wide flex items-center gap-2">
                 <TableProperties className="w-4 h-4 text-red-600" />
-                Deep Technical Specifications & Benchmark Analysis
+                Deep Technical Specifications &amp; Benchmark Analysis
               </h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Side-by-side comparison across engine, dynamics, chassis, speed, and ownership metrics.
+                Side-by-side comparison across engine, dynamics, chassis, speed, and market average economics.
               </p>
             </div>
-            <div className="flex items-center gap-2 self-end sm:self-auto">
+            <div className="flex items-center gap-3 self-end sm:self-auto">
               {highlightWinners && (
-                <span className="text-xs font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 px-2.5 py-1 rounded-full border border-red-200 dark:border-red-900/50 hidden md:inline-block">
-                  Highlighted denotes winning spec
+                <span className="text-[11px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400 hidden md:inline-block">
+                  Highlighted = Category Leader
                 </span>
               )}
               {/* Sideways Table Scroll Buttons */}
@@ -814,7 +930,10 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
                 <tr className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/60 transition-colors">
                   <td className="p-4 font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-2">
                     <DollarSign className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
-                    <span>MSRP Price</span>
+                    <div>
+                      <div>Market Avg. Price</div>
+                      <div className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400">2025/2026 median street value</div>
+                    </div>
                   </td>
                   {selectedCars.map((car, idx) => {
                     if (!car) return <td key={idx} className="p-4 border-l border-zinc-100 dark:border-zinc-800 text-zinc-300 dark:text-zinc-600">-</td>;
@@ -823,12 +942,12 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
                       <td key={idx} className={`p-4 border-l border-zinc-100 dark:border-zinc-800 ${
                         highlightWinners && isWinner ? 'bg-emerald-50/50 dark:bg-emerald-950/30 font-bold' : ''
                       }`}>
-                        <div className="font-mono text-base font-bold text-zinc-900 dark:text-white">
+                        <div className="font-mono text-base font-bold tabular-nums text-zinc-900 dark:text-white">
                           {formatPrice(car.price)}
                         </div>
                         {highlightWinners && isWinner && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
-                            <Trophy className="w-3 h-3" /> Best Value / Lowest Price
+                            <Trophy className="w-3 h-3" /> Lowest Market Avg
                           </span>
                         )}
                       </td>
@@ -1165,6 +1284,98 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
                   ))}
                 </tr>
 
+                {/* SECTION 4: OWNERSHIP, YEARLY MAINTENANCE & TRACK RUNNING COSTS */}
+                <tr className="bg-emerald-50/40 dark:bg-emerald-950/20">
+                  <td colSpan={selectedCars.length + 1} className="py-2.5 px-4 text-xs font-extrabold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+                    Ownership Economics &amp; Yearly Maintenance
+                  </td>
+                </tr>
+
+                {/* Cost per Horsepower ($/HP) */}
+                <tr className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/60 transition-colors">
+                  <td className="p-4 font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-2">
+                    <DollarSign className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <div>
+                      <div>Cost per Horsepower ($/HP)</div>
+                      <div className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400">Market avg. price divided by peak HP</div>
+                    </div>
+                  </td>
+                  {selectedCars.map((car, idx) => {
+                    if (!car) return <td key={idx} className="p-4 border-l border-zinc-100 dark:border-zinc-800 text-zinc-300 dark:text-zinc-600">-</td>;
+                    const costs = calculateOwnershipCosts(car);
+                    const isWinner = ownershipWinners.bestCostPerHpId === car.id && activeCars.length > 1;
+                    return (
+                      <td key={idx} className={`p-4 border-l border-zinc-100 dark:border-zinc-800 ${
+                        highlightWinners && isWinner ? 'bg-emerald-50/50 dark:bg-emerald-950/30 font-bold' : ''
+                      }`}>
+                        <div className={`font-mono text-base font-bold ${isWinner && highlightWinners ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-900 dark:text-white'}`}>
+                          {formatPrice(costs.costPerHp)}/HP
+                        </div>
+                        {highlightWinners && isWinner && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                            <Trophy className="w-3 h-3" /> Best Power Value
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Estimated Yearly Maintenance */}
+                <tr className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/60 transition-colors">
+                  <td className="p-4 font-semibold text-zinc-700 dark:text-zinc-300">
+                    <div>Est. Yearly Maintenance</div>
+                    <div className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400">Annual service, street tires, brakes &amp; reserve</div>
+                  </td>
+                  {selectedCars.map((car, idx) => {
+                    if (!car) return <td key={idx} className="p-4 border-l border-zinc-100 dark:border-zinc-800 text-zinc-300 dark:text-zinc-600">-</td>;
+                    const costs = calculateOwnershipCosts(car);
+                    const isWinner = ownershipWinners.lowestYearlyMaintenanceId === car.id && activeCars.length > 1;
+                    return (
+                      <td key={idx} className={`p-4 border-l border-zinc-100 dark:border-zinc-800 ${
+                        highlightWinners && isWinner ? 'bg-emerald-50/50 dark:bg-emerald-950/30 font-bold' : ''
+                      }`}>
+                        <div className={`font-mono text-base font-bold ${isWinner && highlightWinners ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-900 dark:text-white'}`}>
+                          {formatPrice(costs.yearlyMaintenanceTotal)}/yr
+                        </div>
+                        <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono mt-0.5">
+                          5-yr est: {formatPrice(costs.fiveYearMaintenance)}
+                        </div>
+                        {highlightWinners && isWinner && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                            <Trophy className="w-3 h-3" /> Lowest Yearly Upkeep
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Estimated Single Track-Day Running Cost */}
+                <tr className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/60 transition-colors">
+                  <td className="p-4 font-semibold text-zinc-700 dark:text-zinc-300">
+                    <div>Est. Track-Day Cost</div>
+                    <div className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400">Per circuit day (tires, brakes, fuel &amp; entry)</div>
+                  </td>
+                  {selectedCars.map((car, idx) => {
+                    if (!car) return <td key={idx} className="p-4 border-l border-zinc-100 dark:border-zinc-800 text-zinc-300 dark:text-zinc-600">-</td>;
+                    const costs = calculateOwnershipCosts(car);
+                    const isWinner = ownershipWinners.lowestTrackDayCostId === car.id && activeCars.length > 1;
+                    return (
+                      <td key={idx} className={`p-4 border-l border-zinc-100 dark:border-zinc-800 ${
+                        highlightWinners && isWinner ? 'bg-emerald-50/50 dark:bg-emerald-950/30 font-bold' : ''
+                      }`}>
+                        <div className={`font-mono text-base font-bold ${isWinner && highlightWinners ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-900 dark:text-white'}`}>
+                          {formatPrice(costs.singleTrackDayCost)}/day
+                        </div>
+                        <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono mt-0.5">
+                          {costs.maintenanceTier} tier
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+
                 {/* Warranty */}
                 <tr className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/60 transition-colors">
                   <td className="p-4 font-semibold text-zinc-700 dark:text-zinc-300">Warranty Protection</td>
@@ -1190,87 +1401,90 @@ export const CarComparisonView: React.FC<CarComparisonViewProps> = ({
         </div>
       )}
 
+      {/* Yearly Maintenance, $/HP & Track-Day Running Cost Visual Breakdown */}
+      {viewMode !== 'drag' && activeCars.length > 0 && (
+        <OwnershipCostPanel cars={activeCars} />
+      )}
+
       {/* Quarter-Mile Drag Race Simulation Arena */}
       {viewMode !== 'drag' && activeCars.length >= 2 && (
         <DragRaceSimulation cars={activeCars} unitSystem={unitSystem} />
       )}
 
-      {/* Benchmark Lap Time Performance Bar Chart (recharts) */}
-      {activeCars.length >= 2 && (
-        <LapTimeComparisonChart cars={activeCars} />
-      )}
-
       {/* Head-to-head delta summary if exactly 2 cars are selected */}
       {activeCars.length === 2 && (
-        <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-red-200 dark:border-zinc-800 p-6 shadow-sm transition-colors">
-          <div className="flex items-center gap-2 mb-4 pb-3 border-b border-zinc-200 dark:border-zinc-800">
-            <Flame className="w-5 h-5 text-red-600 dark:text-red-400" />
-            <h3 className="font-bold text-base text-zinc-900 dark:text-white font-condensed uppercase tracking-wide">
-              Direct Delta Battle: {activeCars[0].model} vs {activeCars[1].model}
-            </h3>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700">
-              <div className="text-xs text-zinc-500 dark:text-zinc-400 font-semibold uppercase">Power Differential</div>
-              <div className="text-xl font-bold font-mono text-zinc-900 dark:text-white mt-1">
-                {unitSystem === 'metric' 
-                  ? `${Math.abs(activeCars[0].hp - activeCars[1].hp)} HP (${Math.round(Math.abs(activeCars[0].hp - activeCars[1].hp) * 0.7457)} kW)`
-                  : `${Math.abs(activeCars[0].hp - activeCars[1].hp)} HP`}
-              </div>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">
-                {activeCars[0].hp > activeCars[1].hp 
-                  ? `${activeCars[0].model} produces +${activeCars[0].hp - activeCars[1].hp} HP more.`
-                  : `${activeCars[1].model} produces +${activeCars[1].hp - activeCars[0].hp} HP more.`}
-              </p>
+        <div className="bg-white/95 dark:bg-zinc-900/95 rounded-2xl border border-zinc-200/90 dark:border-zinc-800 shadow-sm overflow-hidden transition-colors">
+          <div className="h-[2px] bg-linear-to-r from-red-600 via-amber-500 to-transparent" />
+          <div className="p-6">
+            <div className="flex items-center gap-2 mb-4 pb-3 border-b border-zinc-200 dark:border-zinc-800">
+              <Flame className="w-5 h-5 text-red-600 dark:text-red-400" />
+              <h3 className="font-black italic text-lg text-zinc-900 dark:text-white font-condensed uppercase tracking-wide">
+                Direct Delta Battle: {activeCars[0].model} vs {activeCars[1].model}
+              </h3>
             </div>
 
-            <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700">
-              <div className="text-xs text-zinc-500 dark:text-zinc-400 font-semibold uppercase">Weight Advantage</div>
-              <div className="text-xl font-bold font-mono text-zinc-900 dark:text-white mt-1">
-                {unitSystem === 'metric'
-                  ? `${Math.round(Math.abs(activeCars[0].weight - activeCars[1].weight) * 0.453592)} kg`
-                  : `${Math.abs(activeCars[0].weight - activeCars[1].weight)} lbs`}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="apex-card-lift p-4 rounded-xl bg-zinc-50/80 dark:bg-zinc-950/60 border border-zinc-200/90 dark:border-zinc-800 hover:border-red-500/40">
+                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-bold uppercase tracking-wider">Power Differential</div>
+                <div className="text-xl font-black font-mono tabular-nums text-zinc-900 dark:text-white mt-1">
+                  {unitSystem === 'metric' 
+                    ? `${Math.abs(activeCars[0].hp - activeCars[1].hp)} HP (${Math.round(Math.abs(activeCars[0].hp - activeCars[1].hp) * 0.7457)} kW)`
+                    : `${Math.abs(activeCars[0].hp - activeCars[1].hp)} HP`}
+                </div>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">
+                  {activeCars[0].hp > activeCars[1].hp 
+                    ? `${activeCars[0].model} produces +${activeCars[0].hp - activeCars[1].hp} HP more.`
+                    : `${activeCars[1].model} produces +${activeCars[1].hp - activeCars[0].hp} HP more.`}
+                </p>
               </div>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">
-                {activeCars[0].weight < activeCars[1].weight
-                  ? `${activeCars[0].model} is ${unitSystem === 'metric' ? `${Math.round((activeCars[1].weight - activeCars[0].weight) * 0.453592)} kg` : `${activeCars[1].weight - activeCars[0].weight} lbs`} lighter.`
-                  : `${activeCars[1].model} is ${unitSystem === 'metric' ? `${Math.round((activeCars[0].weight - activeCars[1].weight) * 0.453592)} kg` : `${activeCars[0].weight - activeCars[1].weight} lbs`} lighter.`}
-              </p>
-            </div>
 
-            <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700">
-              <div className="text-xs text-zinc-500 dark:text-zinc-400 font-semibold uppercase">Downforce Grip Margin</div>
-              {(() => {
-                const diffLbs = Math.abs((activeCars[0].downforce || 0) - (activeCars[1].downforce || 0));
-                const diffKg = Math.round(diffLbs * 0.453592);
-                const isCar0More = (activeCars[0].downforce || 0) >= (activeCars[1].downforce || 0);
-                const aeroLeader = isCar0More ? activeCars[0] : activeCars[1];
-                return (
-                  <div>
-                    <div className="text-xl font-bold font-mono text-blue-600 dark:text-blue-400 mt-1">
-                      {unitSystem === 'metric' ? `+${diffKg} kg` : `+${diffLbs} lbs`}
+              <div className="apex-card-lift p-4 rounded-xl bg-zinc-50/80 dark:bg-zinc-950/60 border border-zinc-200/90 dark:border-zinc-800 hover:border-red-500/40">
+                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-bold uppercase tracking-wider">Weight Advantage</div>
+                <div className="text-xl font-black font-mono tabular-nums text-zinc-900 dark:text-white mt-1">
+                  {unitSystem === 'metric'
+                    ? `${Math.round(Math.abs(activeCars[0].weight - activeCars[1].weight) * 0.453592)} kg`
+                    : `${Math.abs(activeCars[0].weight - activeCars[1].weight)} lbs`}
+                </div>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">
+                  {activeCars[0].weight < activeCars[1].weight
+                    ? `${activeCars[0].model} is ${unitSystem === 'metric' ? `${Math.round((activeCars[1].weight - activeCars[0].weight) * 0.453592)} kg` : `${activeCars[1].weight - activeCars[0].weight} lbs`} lighter.`
+                    : `${activeCars[1].model} is ${unitSystem === 'metric' ? `${Math.round((activeCars[0].weight - activeCars[1].weight) * 0.453592)} kg` : `${activeCars[0].weight - activeCars[1].weight} lbs`} lighter.`}
+                </p>
+              </div>
+
+              <div className="apex-card-lift p-4 rounded-xl bg-zinc-50/80 dark:bg-zinc-950/60 border border-zinc-200/90 dark:border-zinc-800 hover:border-blue-500/40">
+                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-bold uppercase tracking-wider">Downforce Grip Margin</div>
+                {(() => {
+                  const diffLbs = Math.abs((activeCars[0].downforce || 0) - (activeCars[1].downforce || 0));
+                  const diffKg = Math.round(diffLbs * 0.453592);
+                  const isCar0More = (activeCars[0].downforce || 0) >= (activeCars[1].downforce || 0);
+                  const aeroLeader = isCar0More ? activeCars[0] : activeCars[1];
+                  return (
+                    <div>
+                      <div className="text-xl font-black font-mono tabular-nums text-blue-600 dark:text-blue-400 mt-1">
+                        {unitSystem === 'metric' ? `+${diffKg} kg` : `+${diffLbs} lbs`}
+                      </div>
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">
+                        {diffLbs === 0 
+                          ? 'Identical aerodynamic downforce profiles.' 
+                          : `${aeroLeader.model} generates +${unitSystem === 'metric' ? `${diffKg} kg` : `${diffLbs} lbs`} more high-speed aero grip.`}
+                      </p>
                     </div>
-                    <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">
-                      {diffLbs === 0 
-                        ? 'Identical aerodynamic downforce profiles.' 
-                        : `${aeroLeader.model} generates +${unitSystem === 'metric' ? `${diffKg} kg` : `${diffLbs} lbs`} more high-speed aero grip.`}
-                    </p>
-                  </div>
-                );
-              })()}
-            </div>
-
-            <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700">
-              <div className="text-xs text-zinc-500 dark:text-zinc-400 font-semibold uppercase">Price Gap</div>
-              <div className="text-xl font-bold font-mono text-zinc-900 dark:text-white mt-1">
-                {formatPrice(Math.abs(activeCars[0].price - activeCars[1].price))}
+                  );
+                })()}
               </div>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">
-                {activeCars[0].price < activeCars[1].price
-                  ? `${activeCars[0].model} saves you ${formatPrice(activeCars[1].price - activeCars[0].price)}.`
-                  : `${activeCars[1].model} saves you ${formatPrice(activeCars[0].price - activeCars[1].price)}.`}
-              </p>
+
+              <div className="apex-card-lift p-4 rounded-xl bg-zinc-50/80 dark:bg-zinc-950/60 border border-zinc-200/90 dark:border-zinc-800 hover:border-emerald-500/40">
+                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-bold uppercase tracking-wider">Market Avg Gap</div>
+                <div className="text-xl font-black font-mono tabular-nums text-zinc-900 dark:text-white mt-1">
+                  {formatPrice(Math.abs(activeCars[0].price - activeCars[1].price))}
+                </div>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">
+                  {activeCars[0].price < activeCars[1].price
+                    ? `${activeCars[0].model} averages ${formatPrice(activeCars[1].price - activeCars[0].price)} less.`
+                    : `${activeCars[1].model} averages ${formatPrice(activeCars[0].price - activeCars[1].price)} less.`}
+                </p>
+              </div>
             </div>
           </div>
         </div>

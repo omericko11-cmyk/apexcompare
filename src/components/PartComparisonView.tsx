@@ -19,6 +19,8 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { PART_PRESET_COMPARISONS } from '../data/partsData';
+import { getAccuratePartImage } from '../utils/partImages';
+import { PartAnalyticsPanel } from './PartAnalyticsPanel';
 
 interface PartComparisonViewProps {
   selectedParts: (CarPart | null)[];
@@ -72,52 +74,48 @@ export const PartComparisonView: React.FC<PartComparisonViewProps> = ({
     <div className="space-y-8 pb-16">
       {/* Preset Matchups */}
       <div className="bg-white dark:bg-zinc-900 rounded-2xl p-4 sm:p-5 border border-zinc-200 dark:border-zinc-800 shadow-xs transition-colors">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-3">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse" />
-            <h3 className="font-bold text-sm text-zinc-900 dark:text-white uppercase tracking-wider font-condensed">
-              Curated Component Showdowns
-            </h3>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Benchmark identical upgrades:</span>
-            <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-700">
-              <button
-                id="scroll-part-presets-left"
-                onClick={() => scrollPresets('left')}
-                className="p-1 rounded hover:bg-white dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 hover:text-red-600 transition-colors cursor-pointer"
-                title="Scroll matchups left"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                id="scroll-part-presets-right"
-                onClick={() => scrollPresets('right')}
-                className="p-1 rounded hover:bg-white dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 hover:text-red-600 transition-colors cursor-pointer"
-                title="Scroll matchups right"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
+        <div className="flex items-center justify-between gap-3 mb-3.5">
+          <h3 className="font-bold text-sm text-zinc-900 dark:text-white uppercase tracking-wider font-condensed">
+            Curated Component Showdowns
+          </h3>
+          <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-700">
+            <button
+              id="scroll-part-presets-left"
+              onClick={() => scrollPresets('left')}
+              className="p-1.5 rounded hover:bg-white dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 hover:text-red-600 transition-colors cursor-pointer"
+              title="Scroll matchups left"
+              aria-label="Scroll matchups left"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              id="scroll-part-presets-right"
+              onClick={() => scrollPresets('right')}
+              className="p-1.5 rounded hover:bg-white dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 hover:text-red-600 transition-colors cursor-pointer"
+              title="Scroll matchups right"
+              aria-label="Scroll matchups right"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
 
         <div 
           ref={presetsScrollRef}
           onWheel={handleHorizontalWheel}
-          className="flex gap-2.5 overflow-x-auto custom-scrollbar touch-pan-x pb-2 scroll-smooth"
+          className="flex gap-3 overflow-x-auto custom-scrollbar touch-pan-x pb-1.5 scroll-smooth"
         >
           {PART_PRESET_COMPARISONS.map((preset, idx) => (
             <button
               key={idx}
               id={`part-preset-${idx}`}
               onClick={() => onLoadPreset(preset.partIds)}
-              className="text-left p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-red-500 dark:hover:border-red-500 hover:bg-red-50/40 dark:hover:bg-red-950/20 transition-all group shrink-0 min-w-[240px] sm:min-w-[280px] bg-white dark:bg-zinc-900 cursor-pointer shadow-2xs"
+              className="text-left p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-red-500 dark:hover:border-red-500 hover:bg-red-50/40 dark:hover:bg-red-950/20 transition-all group shrink-0 min-w-[230px] sm:min-w-[260px] bg-zinc-50/50 dark:bg-zinc-950/40 cursor-pointer"
             >
               <div className="text-xs font-bold text-zinc-900 dark:text-white group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors line-clamp-1">
                 {preset.title}
               </div>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-1 mt-0.5">
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-1 mt-1">
                 {preset.description}
               </p>
             </button>
@@ -126,23 +124,25 @@ export const PartComparisonView: React.FC<PartComparisonViewProps> = ({
       </div>
 
       {/* Control Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-zinc-900 px-5 py-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xs transition-colors">
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-bold uppercase text-zinc-500 dark:text-zinc-400 tracking-wider">
-            Comparing {activeParts.length} of {selectedParts.length} Components
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-zinc-900 px-4 sm:px-5 py-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xs transition-colors">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+            Comparing {activeParts.length} of {selectedParts.length} components
           </span>
+
+          <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700 hidden sm:inline">·</span>
 
           <button
             id="toggle-part-winner-highlight"
             onClick={() => setHighlightWinners(!highlightWinners)}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+            className={`h-8 flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
               highlightWinners
-                ? 'bg-red-600 text-white shadow-xs'
+                ? 'bg-red-600 text-white shadow-2xs'
                 : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'
             }`}
           >
             <Trophy className="w-3.5 h-3.5" />
-            <span>{highlightWinners ? 'Best Metrics Highlighted' : 'Highlight Best Metrics'}</span>
+            <span>{highlightWinners ? 'Winners Highlighted' : 'Highlight Winners'}</span>
           </button>
         </div>
 
@@ -151,7 +151,7 @@ export const PartComparisonView: React.FC<PartComparisonViewProps> = ({
             <button
               id="add-part-slot-btn"
               onClick={onAddSlot}
-              className="flex items-center gap-1 px-3 py-1.5 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/50 rounded-lg text-xs font-bold hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors cursor-pointer"
+              className="h-9 flex items-center gap-1.5 px-3 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/50 rounded-lg text-xs font-bold hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Part Slot</span>
@@ -161,7 +161,7 @@ export const PartComparisonView: React.FC<PartComparisonViewProps> = ({
       </div>
 
       {/* Main Component Slot Cards */}
-      <div className={`grid gap-4 ${
+      <div className={`grid gap-5 ${
         selectedParts.length === 2 ? 'grid-cols-1 md:grid-cols-2' : 
         selectedParts.length === 3 ? 'grid-cols-1 md:grid-cols-3' : 
         'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
@@ -170,62 +170,73 @@ export const PartComparisonView: React.FC<PartComparisonViewProps> = ({
           <div
             key={idx}
             id={`part-slot-${idx}`}
-            className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xs overflow-hidden flex flex-col justify-between relative transition-all"
+            className="apex-card-lift group/part bg-white dark:bg-zinc-900/95 rounded-2xl border border-zinc-200/90 dark:border-zinc-800 hover:border-red-500/60 dark:hover:border-red-500/50 shadow-sm hover:shadow-xl hover:shadow-red-600/10 overflow-hidden flex flex-col justify-between relative"
           >
             {part ? (
               <div>
-                {/* Part Image */}
-                <div className="relative aspect-[16/10] sm:h-52 bg-zinc-100 dark:bg-zinc-800 overflow-hidden group">
+                {/* Part Studio Image with Editorial Scrim */}
+                <div className="relative aspect-[4/3] bg-zinc-950 overflow-hidden">
                   <img
-                    src={part.imageUrl}
+                    src={part.imageUrl || getAccuratePartImage(part.category, part.name)}
                     alt={part.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    className="w-full h-full object-cover group-hover/part:scale-105 transition-transform duration-500 ease-out"
                     referrerPolicy="no-referrer"
                     onError={(e) => {
-                      e.currentTarget.src = 'https://images.unsplash.com/photo-1600705722908-bab1e61c0b4d?auto=format&fit=crop&w=600&q=80';
+                      const fallback = getAccuratePartImage(part.category, part.name);
+                      if (e.currentTarget.src !== fallback) {
+                        e.currentTarget.src = fallback;
+                      }
                     }}
                   />
-                  <div className="absolute top-3 left-3 bg-red-600 text-white text-[10px] font-extrabold uppercase px-2 py-0.5 rounded shadow-xs">
-                    Slot {idx + 1}
-                  </div>
-                  <div className="absolute top-3 right-3 bg-zinc-950/80 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
-                    {part.category}
+                  <div className="pointer-events-none absolute inset-0 bg-linear-to-t from-zinc-950/90 via-zinc-950/20 to-zinc-950/15" />
+
+                  <div className="absolute top-3 left-3 bg-zinc-950/75 backdrop-blur-md text-white font-mono text-[11px] font-black tracking-widest px-2.5 py-1 rounded-md border border-white/15">
+                    0{idx + 1}
                   </div>
 
                   <button
                     id={`remove-part-slot-${idx}`}
+                    type="button"
                     onClick={() => onRemoveSlotPart(idx)}
-                    className="absolute bottom-2 right-2 p-1.5 bg-white/90 dark:bg-zinc-900/90 hover:bg-white dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:text-red-600 rounded-lg shadow-sm backdrop-blur-xs transition-colors cursor-pointer"
+                    className="absolute top-3 right-3 h-7 w-7 inline-flex items-center justify-center bg-zinc-950/75 hover:bg-red-600 text-white rounded-md shadow-sm backdrop-blur-md border border-white/15 transition-colors cursor-pointer"
                     title="Remove or swap component"
+                    aria-label={`Remove ${part.name}`}
                   >
-                    <X className="w-4 h-4" />
+                    <X className="w-3.5 h-3.5" />
                   </button>
+
+                  <div className="absolute inset-x-0 bottom-0 p-4 pt-8">
+                    <div className="text-[11px] font-bold text-red-400 uppercase tracking-[0.14em] drop-shadow-xs">
+                      {part.brand} · {part.category}
+                    </div>
+                    <h2 className="text-lg font-black italic text-white font-condensed tracking-tight leading-tight mt-0.5 line-clamp-2 drop-shadow-xs">
+                      {part.name}
+                    </h2>
+                  </div>
                 </div>
 
                 {/* Info Card Body */}
-                <div className="p-4 border-b border-zinc-100 dark:border-zinc-800">
-                  <div className="text-xs font-bold text-red-600 dark:text-red-400 uppercase tracking-wider">
-                    {part.brand}
-                  </div>
-                  <h2 className="text-base font-bold text-zinc-900 dark:text-white leading-snug mt-0.5 line-clamp-2">
-                    {part.name}
-                  </h2>
-                  <div className="text-[11px] text-zinc-400 font-mono mt-0.5">
+                <div className="p-4">
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
                     PN: {part.partNumber}
                   </div>
 
-                  {/* Price & Composite Quality Score Pill */}
-                  <div className="flex items-center justify-between mt-3 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                  {/* Price & Composite Quality Score Row */}
+                  <div className="flex items-center justify-between mt-3 pt-3 border-t border-zinc-100 dark:border-zinc-800">
                     <div>
-                      <div className="text-[10px] text-zinc-400 uppercase font-bold">Price</div>
-                      <div className="text-lg font-bold font-mono text-zinc-900 dark:text-white">
+                      <div className="text-[10px] text-zinc-400 uppercase font-bold tracking-wider">Market Avg</div>
+                      <div className={`text-xl font-black font-mono tabular-nums ${
+                        highlightWinners && winners.price === part.id
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-zinc-900 dark:text-white'
+                      }`}>
                         {formatPrice(part.price)}
                       </div>
                     </div>
 
                     <div className="text-right">
-                      <div className="text-[10px] text-zinc-400 uppercase font-bold">Quality Score</div>
-                      <div className="flex items-center gap-1 text-red-600 dark:text-red-400 font-bold font-mono text-base">
+                      <div className="text-[10px] text-zinc-400 uppercase font-bold tracking-wider">Quality Score</div>
+                      <div className="flex items-center justify-end gap-1 text-red-600 dark:text-red-400 font-black font-mono tabular-nums text-lg">
                         <ShieldCheck className="w-4 h-4" />
                         <span>{part.qualityScore}</span>
                         <span className="text-[10px] text-zinc-400 font-normal">/100</span>
@@ -267,6 +278,11 @@ export const PartComparisonView: React.FC<PartComparisonViewProps> = ({
           </div>
         ))}
       </div>
+
+      {/* Visual Price vs. Quality & Multi-Metric Charts */}
+      {activeParts.length > 0 && (
+        <PartAnalyticsPanel selectedParts={activeParts} allParts={allParts} />
+      )}
 
       {/* Comprehensive Parts Quality & Review Comparison Table */}
       <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xs overflow-hidden transition-colors">

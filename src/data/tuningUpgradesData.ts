@@ -1,4 +1,5 @@
 import { AftermarketUpgrade } from '../types';
+import { PART_STUDIO_IMAGES } from '../utils/partImages';
 
 export const TUNING_UPGRADES: AftermarketUpgrade[] = [
   // EXHAUST SYSTEMS
@@ -12,7 +13,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 26,
     weightDelta: -28, // sheds 28 lbs!
     description: 'Ultra-lightweight aerospace grade titanium system with carbon tailpipes and active butterfly valves.',
-    imageUrl: 'https://images.unsplash.com/photo-1541348263662-e0c8de4259ba?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.exhaust,
     compatibleCarIds: ['all'],
     qualityRating: 5.0,
     reviewCount: 312
@@ -27,7 +28,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 18,
     weightDelta: -14,
     description: 'Acoustically tuned applied kinetics with straight-through core design, maximizing exhaust scavenge.',
-    imageUrl: 'https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.exhaust,
     compatibleCarIds: ['all'],
     qualityRating: 4.8,
     reviewCount: 940
@@ -42,7 +43,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 28,
     weightDelta: -32,
     description: 'Smartphone-controlled valved titanium exhaust with ceramic coated quad exhaust tips.',
-    imageUrl: 'https://images.unsplash.com/photo-1617814076367-b759c7d7e738?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.exhaust,
     compatibleCarIds: ['all'],
     qualityRating: 4.9,
     reviewCount: 420
@@ -59,7 +60,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 0,
     weightDelta: -38, // 38 lbs unsprung mass reduction!
     description: 'Aviation-grade forged aluminum wheels with relief holes machined directly in the spokes for maximum unsprung weight reduction.',
-    imageUrl: 'https://images.unsplash.com/photo-1578844251758-2f71da64c96f?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.wheelTire,
     compatibleCarIds: ['all'],
     qualityRating: 5.0,
     reviewCount: 280
@@ -74,7 +75,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 0,
     weightDelta: -26,
     description: 'Iconic 6-spoke forged design proven in Super GT racing. Extreme rigidity with anti-tire slip knurling.',
-    imageUrl: 'https://images.unsplash.com/photo-1542282088-72c9c27ed0cd?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.wheelTire,
     compatibleCarIds: ['all'],
     qualityRating: 4.9,
     reviewCount: 1240
@@ -89,7 +90,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 0,
     weightDelta: -22,
     description: '10,000-ton forged 6061-T6 aluminum designed specifically to clear massive 6-piston brake calipers.',
-    imageUrl: 'https://images.unsplash.com/photo-1486006920555-c77dce18193b?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.wheelTire,
     compatibleCarIds: ['all'],
     qualityRating: 4.8,
     reviewCount: 860
@@ -107,7 +108,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     weightDelta: 10,
     downforceDeltaLbs: 380, // +380 lbs downforce
     description: 'Swan neck top-mount pylons deliver undisturbed airflow over the airfoil low-pressure underside, creating 380 lbs of rear downforce.',
-    imageUrl: 'https://images.unsplash.com/photo-1619642751034-765dfdf7c58e?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.carbonWing,
     compatibleCarIds: ['all'],
     qualityRating: 4.9,
     reviewCount: 450
@@ -123,7 +124,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     weightDelta: 12,
     downforceDeltaLbs: 460,
     description: 'Wind-tunnel tested carbon aero wing providing adjustable angle-of-attack for high-speed track stability.',
-    imageUrl: 'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.carbonWing,
     compatibleCarIds: ['all'],
     qualityRating: 5.0,
     reviewCount: 190
@@ -139,7 +140,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     weightDelta: 14,
     downforceDeltaLbs: 290,
     description: 'CFD engineered underbody aero package that balances high-speed front grip and reduces aerodynamic lift.',
-    imageUrl: 'https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.carbonWing,
     compatibleCarIds: ['all'],
     qualityRating: 4.8,
     reviewCount: 380
@@ -156,7 +157,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 130, // +130 lb-ft!
     weightDelta: 4,
     description: 'High-flow billet compressor wheel and enlarged turbine wheel supporting up to 850 WHP on pump or race fuel.',
-    imageUrl: 'https://images.unsplash.com/photo-1617814076367-b759c7d7e738?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.turbo,
     compatibleCarIds: ['all'],
     qualityRating: 4.9,
     reviewCount: 520
@@ -171,7 +172,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 290,
     weightDelta: 16,
     description: 'World-record winning custom cast stainless manifolds with ceramic ball-bearing billet turbochargers for extreme high-boost output.',
-    imageUrl: 'https://images.unsplash.com/photo-1542282088-72c9c27ed0cd?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.turbo,
     compatibleCarIds: ['all'],
     qualityRating: 5.0,
     reviewCount: 165
@@ -186,7 +187,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 210, // +210 lb-ft!
     weightDelta: 45,
     description: 'Massive positive-displacement twin-screw blower delivering instant torque right off idle with patented dual-core intercooling.',
-    imageUrl: 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.supercharger,
     compatibleCarIds: ['all'],
     qualityRating: 4.95,
     reviewCount: 310
@@ -201,7 +202,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 16,
     weightDelta: -6,
     description: 'Inverted cone filter enclosed in an aerodynamically curved carbon housing utilizing the Venturi velocity funnel effect.',
-    imageUrl: 'https://images.unsplash.com/photo-1600705722908-bab1e61c0b4d?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.intake,
     compatibleCarIds: ['all'],
     qualityRating: 4.9,
     reviewCount: 680
@@ -218,7 +219,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 0,
     weightDelta: -12,
     description: 'Independently adjustable compression and rebound damping with stainless steel bodies and front uniball camber top mounts.',
-    imageUrl: 'https://images.unsplash.com/photo-1542282088-72c9c27ed0cd?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.coilovers,
     compatibleCarIds: ['all'],
     qualityRating: 4.9,
     reviewCount: 890
@@ -233,7 +234,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 0,
     weightDelta: -16,
     description: 'Gold anodized motorsport damping that absorbs sharp track curbs effortlessly while maintaining zero chassis pitch.',
-    imageUrl: 'https://images.unsplash.com/photo-1619642751034-765dfdf7c58e?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.coilovers,
     compatibleCarIds: ['all'],
     qualityRating: 5.0,
     reviewCount: 640
@@ -250,7 +251,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 0,
     weightDelta: -18, // lighter rotors & calipers
     description: 'Monobloc calipers paired with floating drilled rotors, delivering fade-free threshold braking under severe track heat.',
-    imageUrl: 'https://images.unsplash.com/photo-1600705722908-bab1e61c0b4d?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.brakes,
     compatibleCarIds: ['all'],
     qualityRating: 4.9,
     reviewCount: 780
@@ -267,7 +268,7 @@ export const TUNING_UPGRADES: AftermarketUpgrade[] = [
     torqueDelta: 75, // +75 lb-ft!
     weightDelta: 0,
     description: 'Dyno-optimized ignition timing, raised boost curves, smoothed throttle mapping, and lightning-fast dual-clutch shift times.',
-    imageUrl: 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?auto=format&fit=crop&w=600&q=80',
+    imageUrl: PART_STUDIO_IMAGES.ecuTuner,
     compatibleCarIds: ['all'],
     qualityRating: 4.9,
     reviewCount: 1540

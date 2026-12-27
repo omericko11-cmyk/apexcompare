@@ -12,193 +12,59 @@ const PORT = 3000;
 
 app.use(express.json());
 
-// Verified high-accuracy automotive image mappings for instant fallback
-// In-memory cache for ultra-fast vehicle image resolution
-const vehicleImageCache = new Map<string, any>();
+const PHOTO_REV = "2026-gen2";
+const WIKI_UA = "ApexCompareAutomotiveStudio/2.0 (https://apexcompare.local; dev@apexcompare.local)";
 
-// Comprehensive Verified Automotive Photography Database (Authentic, High-Res, Distinct for every model)
-const VERIFIED_CAR_IMAGE_MAP: Record<string, string> = {
-  // Core Track & Sports Fleet (40 Dedicated High-Res Vehicles in /cars/*.jpg)
-  "porsche 911 gt3 rs": "/cars/porsche-911-gt3-rs.jpg",
-  "911 gt3 rs": "/cars/porsche-911-gt3-rs.jpg",
-  "gt3 rs": "/cars/porsche-911-gt3-rs.jpg",
+interface VerifiedFleetEntry {
+  keys: string[];
+  imageUrl: string;
+  minYear?: number;
+  maxYear?: number;
+}
 
-  "chevrolet corvette z06": "/cars/corvette-z06-c8.jpg",
-  "corvette z06": "/cars/corvette-z06-c8.jpg",
-  "c8 z06": "/cars/corvette-z06-c8.jpg",
-
-  "ferrari 296 gtb": "/cars/ferrari-296-gtb.jpg",
-  "ferrari 296": "/cars/ferrari-296-gtb.jpg",
-
-  "bmw m4 competition": "/cars/bmw-m4-competition.jpg",
-  "bmw m4": "/cars/bmw-m4-competition.jpg",
-
-  "tesla model s plaid": "/cars/tesla-model-s-plaid.jpg",
-  "model s plaid": "/cars/tesla-model-s-plaid.jpg",
-
-  "ford mustang dark horse": "/cars/ford-mustang-dark-horse.jpg",
-  "mustang dark horse": "/cars/ford-mustang-dark-horse.jpg",
-
-  "toyota gr supra": "/cars/toyota-gr-supra-30.jpg",
-  "gr supra": "/cars/toyota-gr-supra-30.jpg",
-
-  "honda civic type r": "/cars/honda-civic-type-r.jpg",
-  "civic type r": "/cars/honda-civic-type-r.jpg",
-
-  "mclaren 750s": "/cars/mclaren-750s.jpg",
-
-  "audi rs6 avant": "/cars/audi-rs6-avant.jpg",
-  "rs6 avant": "/cars/audi-rs6-avant.jpg",
-
-  "nissan gt-r nismo": "/cars/nissan-gtr-nismo-r35.jpg",
-  "gtr nismo": "/cars/nissan-gtr-nismo-r35.jpg",
-  "nissan gt-r": "/cars/nissan-gtr-nismo-r35.jpg",
-
-  "lamborghini revuelto": "/cars/lamborghini-revuelto.jpg",
-  "revuelto": "/cars/lamborghini-revuelto.jpg",
-
-  "porsche 718 cayman gt4 rs": "/cars/porsche-718-gt4-rs.jpg",
-  "cayman gt4 rs": "/cars/porsche-718-gt4-rs.jpg",
-  "718 gt4 rs": "/cars/porsche-718-gt4-rs.jpg",
-
-  "dodge challenger srt demon 170": "/cars/dodge-demon-170.jpg",
-  "demon 170": "/cars/dodge-demon-170.jpg",
-  "challenger demon": "/cars/dodge-demon-170.jpg",
-
-  "ford gt": "/cars/ford-gt-gen2.jpg",
-
-  "aston martin vantage": "/cars/aston-martin-vantage-2025.jpg",
-  "vantage": "/cars/aston-martin-vantage-2025.jpg",
-
-  "mercedes-amg gt black series": "/cars/mercedes-amg-gt-black-series.jpg",
-  "amg gt black series": "/cars/mercedes-amg-gt-black-series.jpg",
-  "amg black series": "/cars/mercedes-amg-gt-black-series.jpg",
-  "mercedes amg gt black": "/cars/mercedes-amg-gt-black-series.jpg",
-
-  "subaru wrx sti": "/cars/subaru-wrx-sti-s209.jpg",
-  "wrx sti": "/cars/subaru-wrx-sti-s209.jpg",
-
-  "mazda mx-5 miata": "/cars/mazda-mx5-miata-club.jpg",
-  "mx-5 miata": "/cars/mazda-mx5-miata-club.jpg",
-  "miata": "/cars/mazda-mx5-miata-club.jpg",
-
-  "toyota gr corolla": "/cars/toyota-gr-corolla-morizo.jpg",
-  "gr corolla": "/cars/toyota-gr-corolla-morizo.jpg",
-
-  "audi r8": "/cars/audi-r8-v10-performance.jpg",
-  "r8 v10": "/cars/audi-r8-v10-performance.jpg",
-
-  "bmw m2": "/cars/bmw-m2-coupe-g87.jpg",
-  "m2 coupe": "/cars/bmw-m2-coupe-g87.jpg",
-
-  "chevrolet corvette e-ray": "/cars/chevrolet-corvette-eray.jpg",
-  "corvette e-ray": "/cars/chevrolet-corvette-eray.jpg",
-  "corvette eray": "/cars/chevrolet-corvette-eray.jpg",
-
-  "lexus lfa": "/cars/lexus-lfa-nurburgring.jpg",
-
-  "toyota gr86": "/cars/toyota-gr86-trueno.jpg",
-  "gr86": "/cars/toyota-gr86-trueno.jpg",
-
-  "koenigsegg jesko": "/cars/koenigsegg-jesko-attack.jpg",
-  "jesko": "/cars/koenigsegg-jesko-attack.jpg",
-
-  "cadillac ct5-v blackwing": "/cars/cadillac-ct5v-blackwing.jpg",
-  "ct5-v blackwing": "/cars/cadillac-ct5v-blackwing.jpg",
-
-  "hyundai ioniq 5 n": "/cars/hyundai-ioniq-5-n.jpg",
-  "ioniq 5 n": "/cars/hyundai-ioniq-5-n.jpg",
-
-  "dodge viper acr": "/cars/dodge-viper-acr-extreme.jpg",
-  "viper acr": "/cars/dodge-viper-acr-extreme.jpg",
-
-  "acura nsx": "/cars/acura-nsx-type-s.jpg",
-  "nsx type s": "/cars/acura-nsx-type-s.jpg",
-
-  "lucid air sapphire": "/cars/lucid-air-sapphire.jpg",
-  "air sapphire": "/cars/lucid-air-sapphire.jpg",
-
-  "alfa romeo giulia": "/cars/alfa-romeo-giulia-quadrifoglio.jpg",
-  "giulia quadrifoglio": "/cars/alfa-romeo-giulia-quadrifoglio.jpg",
-
-  "bugatti chiron pur sport": "/cars/bugatti-chiron-pur-sport.jpg",
-  "bugatti chiron": "/cars/bugatti-chiron-pur-sport.jpg",
-  "chiron pur sport": "/cars/bugatti-chiron-pur-sport.jpg",
-
-  "pagani huayra r": "/cars/pagani-huayra-r.jpg",
-  "pagani huayra": "/cars/pagani-huayra-r.jpg",
-  "huayra r": "/cars/pagani-huayra-r.jpg",
-
-  "mclaren senna": "/cars/mclaren-senna.jpg",
-
-  "porsche 911 turbo s": "/cars/porsche-911-turbo-s.jpg",
-  "911 turbo s": "/cars/porsche-911-turbo-s.jpg",
-
-  "ford mustang shelby gt500": "/cars/ford-mustang-shelby-gt500.jpg",
-  "shelby gt500": "/cars/ford-mustang-shelby-gt500.jpg",
-  "mustang shelby gt500": "/cars/ford-mustang-shelby-gt500.jpg",
-
-  "bmw m5 cs": "/cars/bmw-m5-cs.jpg",
-  "m5 cs": "/cars/bmw-m5-cs.jpg",
-
-  "nissan skyline gt-r r34": "/cars/nissan-skyline-gtr-r34.jpg",
-  "skyline r34": "/cars/nissan-skyline-gtr-r34.jpg",
-  "r34 gtr": "/cars/nissan-skyline-gtr-r34.jpg",
-
-  "mazda rx-7 fd": "/cars/mazda-rx7-fd-spirit-r.jpg",
-  "rx-7 fd": "/cars/mazda-rx7-fd-spirit-r.jpg",
-  "rx7 fd": "/cars/mazda-rx7-fd-spirit-r.jpg",
-
-  // Iconic Halo Supercars & Hypercars
-  "porsche carrera gt": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/65/Porsche_Carrera_GT_-_Goodwood_Breakfast_Club_%28July_2008%29.jpg/1280px-Porsche_Carrera_GT_-_Goodwood_Breakfast_Club_%28July_2008%29.jpg",
-  "carrera gt": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/65/Porsche_Carrera_GT_-_Goodwood_Breakfast_Club_%28July_2008%29.jpg/1280px-Porsche_Carrera_GT_-_Goodwood_Breakfast_Club_%28July_2008%29.jpg",
-  "porsche 918 spyder": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/36/2015_Porsche_918_Spyder_Platinum_Silver_Metallic_SCD_24.jpg/1280px-2015_Porsche_918_Spyder_Platinum_Silver_Metallic_SCD_24.jpg",
-  "918 spyder": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/36/2015_Porsche_918_Spyder_Platinum_Silver_Metallic_SCD_24.jpg/1280px-2015_Porsche_918_Spyder_Platinum_Silver_Metallic_SCD_24.jpg",
-  "porsche 918": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/36/2015_Porsche_918_Spyder_Platinum_Silver_Metallic_SCD_24.jpg/1280px-2015_Porsche_918_Spyder_Platinum_Silver_Metallic_SCD_24.jpg",
-  "ferrari laferrari": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/LaFerrari_in_Geneva_2013.jpg/1280px-LaFerrari_in_Geneva_2013.jpg",
-  "laferrari": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/LaFerrari_in_Geneva_2013.jpg/1280px-LaFerrari_in_Geneva_2013.jpg",
-  "mclaren p1": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/18/McLaren_P1.jpg/1280px-McLaren_P1.jpg",
-  "p1": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/18/McLaren_P1.jpg/1280px-McLaren_P1.jpg",
-  "bugatti veyron": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/14/Bugatti_Veyron_16.4_%E2%80%93_Frontansicht_%281%29%2C_5._April_2012%2C_D%C3%BCsseldorf.jpg/1280px-Bugatti_Veyron_16.4_%E2%80%93_Frontansicht_%281%29%2C_5._April_2012%2C_D%C3%BCsseldorf.jpg"
-};
-
-// High-precision overrides for tricky trims where Wikipedia's main article shows the base model
-const EXACT_MODEL_WIKI_TITLES: Record<string, string> = {
-  "mercedes-amg gt black series": "Mercedes-AMG_GT",
-  "nissan gt-r nismo": "Nissan_GT-R",
-  "porsche carrera gt": "Porsche_Carrera_GT",
-  "carrera gt": "Porsche_Carrera_GT",
-  "porsche 918 spyder": "Porsche_918_Spyder",
-  "porsche 918": "Porsche_918_Spyder",
-  "918 spyder": "Porsche_918_Spyder",
-  "ferrari laferrari": "LaFerrari",
-  "laferrari": "LaFerrari",
-  "mclaren p1": "McLaren_P1",
-  "bugatti veyron": "Bugatti_Veyron",
-  "porsche 911 gt3 rs": "Porsche_911_GT3",
-  "porsche 718 cayman gt4 rs": "Porsche_718_Boxster_and_Cayman_(982)",
-  "chevrolet corvette z06": "Chevrolet_Corvette_(C8)",
-  "dodge challenger srt demon 170": "Dodge_Challenger_(third_generation)",
-  "lamborghini revuelto": "Lamborghini_Revuelto",
-  "ferrari 296 gtb": "Ferrari_296",
-  "mclaren 750s": "McLaren_750S",
-  "mclaren senna": "McLaren_Senna",
-  "bugatti chiron pur sport": "Bugatti_Chiron",
-  "pagani huayra r": "Pagani_Huayra",
-  "toyota gr supra": "Toyota_Supra_(J29/DB)",
-  "toyota gr corolla": "Toyota_GR_Corolla",
-  "honda civic type r": "Honda_Civic_Type_R",
-  "bmw m4 competition": "BMW_M4",
-  "bmw m5 cs": "BMW_M5",
-  "ford mustang dark horse": "Ford_Mustang_(seventh_generation)",
-  "ford mustang shelby gt500": "Shelby_Mustang",
-  "ford gt": "Ford_GT",
-  "aston martin vantage": "Aston_Martin_Vantage_(2018)",
-  "subaru wrx sti s209": "Subaru_WRX",
-  "mazda mx-5 miata": "Mazda_MX-5_(ND)",
-  "nissan skyline gt-r r34": "Nissan_Skyline_GT-R",
-  "mazda rx-7 spirit r": "Mazda_RX-7"
-};
+// Comprehensive Verified Fleet Photography (strictly generation-scoped so older generations are never mismatched)
+const VERIFIED_FLEET_MEDIA: VerifiedFleetEntry[] = [
+  { keys: ["porsche 911 gt3 rs", "911 gt3 rs", "gt3 rs"], imageUrl: `/cars/porsche-911-gt3-rs.jpg?v=${PHOTO_REV}`, minYear: 2022, maxYear: 2027 },
+  { keys: ["porsche 911 turbo s", "911 turbo s"], imageUrl: `/cars/porsche-911-turbo-s.jpg?v=${PHOTO_REV}`, minYear: 2020, maxYear: 2027 },
+  { keys: ["porsche 718 cayman gt4 rs", "cayman gt4 rs", "718 gt4 rs"], imageUrl: `/cars/porsche-718-gt4-rs.jpg?v=${PHOTO_REV}`, minYear: 2022, maxYear: 2027 },
+  { keys: ["chevrolet corvette z06", "corvette z06", "c8 z06"], imageUrl: `/cars/corvette-z06-c8.jpg?v=${PHOTO_REV}`, minYear: 2023, maxYear: 2027 },
+  { keys: ["chevrolet corvette e-ray", "corvette e-ray", "corvette eray"], imageUrl: `/cars/chevrolet-corvette-eray.jpg?v=${PHOTO_REV}`, minYear: 2024, maxYear: 2027 },
+  { keys: ["ferrari 296 gtb", "ferrari 296"], imageUrl: `/cars/ferrari-296-gtb.jpg?v=${PHOTO_REV}`, minYear: 2022, maxYear: 2027 },
+  { keys: ["bmw m4 competition", "bmw m4"], imageUrl: `/cars/bmw-m4-competition.jpg?v=${PHOTO_REV}`, minYear: 2021, maxYear: 2027 },
+  { keys: ["bmw m2", "m2 coupe"], imageUrl: `/cars/bmw-m2-coupe-g87.jpg?v=${PHOTO_REV}`, minYear: 2023, maxYear: 2027 },
+  { keys: ["bmw m5 cs", "m5 cs"], imageUrl: `/cars/bmw-m5-cs.jpg?v=${PHOTO_REV}`, minYear: 2021, maxYear: 2024 },
+  { keys: ["tesla model s plaid", "model s plaid"], imageUrl: `/cars/tesla-model-s-plaid.jpg?v=${PHOTO_REV}`, minYear: 2021, maxYear: 2027 },
+  { keys: ["ford mustang dark horse", "mustang dark horse"], imageUrl: `/cars/ford-mustang-dark-horse.jpg?v=${PHOTO_REV}`, minYear: 2024, maxYear: 2027 },
+  { keys: ["ford mustang shelby gt500", "shelby gt500", "mustang shelby gt500"], imageUrl: `/cars/ford-mustang-shelby-gt500.jpg?v=${PHOTO_REV}`, minYear: 2020, maxYear: 2023 },
+  { keys: ["toyota gr supra", "gr supra"], imageUrl: `/cars/toyota-gr-supra-30.jpg?v=${PHOTO_REV}`, minYear: 2020, maxYear: 2027 },
+  { keys: ["toyota gr corolla", "gr corolla"], imageUrl: `/cars/toyota-gr-corolla-morizo.jpg?v=${PHOTO_REV}`, minYear: 2023, maxYear: 2027 },
+  { keys: ["toyota gr86", "gr86"], imageUrl: `/cars/toyota-gr86-trueno.jpg?v=${PHOTO_REV}`, minYear: 2022, maxYear: 2027 },
+  { keys: ["honda civic type r", "civic type r"], imageUrl: `/cars/honda-civic-type-r.jpg?v=${PHOTO_REV}`, minYear: 2023, maxYear: 2027 },
+  { keys: ["mclaren 750s"], imageUrl: `/cars/mclaren-750s.jpg?v=${PHOTO_REV}`, minYear: 2024, maxYear: 2027 },
+  { keys: ["mclaren senna"], imageUrl: `/cars/mclaren-senna.jpg?v=${PHOTO_REV}`, minYear: 2018, maxYear: 2023 },
+  { keys: ["audi rs6 avant", "rs6 avant"], imageUrl: `/cars/audi-rs6-avant.jpg?v=${PHOTO_REV}`, minYear: 2020, maxYear: 2027 },
+  { keys: ["audi r8 v10 performance", "audi r8", "r8 v10"], imageUrl: `/cars/audi-r8-v10-performance.jpg?v=${PHOTO_REV}`, minYear: 2019, maxYear: 2025 },
+  { keys: ["nissan gt-r nismo", "gtr nismo", "nissan gt-r"], imageUrl: `/cars/nissan-gtr-nismo-r35.jpg?v=${PHOTO_REV}`, minYear: 2023, maxYear: 2026 },
+  { keys: ["nissan skyline gt-r r34", "skyline gt-r r34", "skyline r34", "r34 gtr"], imageUrl: `/cars/nissan-skyline-gtr-r34.jpg?v=${PHOTO_REV}`, minYear: 1999, maxYear: 2002 },
+  { keys: ["lamborghini revuelto", "revuelto"], imageUrl: `/cars/lamborghini-revuelto.jpg?v=${PHOTO_REV}`, minYear: 2024, maxYear: 2027 },
+  { keys: ["dodge challenger srt demon 170", "demon 170", "challenger srt demon"], imageUrl: `/cars/dodge-demon-170.jpg?v=${PHOTO_REV}`, minYear: 2023, maxYear: 2025 },
+  { keys: ["dodge viper acr", "viper acr"], imageUrl: `/cars/dodge-viper-acr-extreme.jpg?v=${PHOTO_REV}`, minYear: 2015, maxYear: 2018 },
+  { keys: ["ford gt"], imageUrl: `/cars/ford-gt-gen2.jpg?v=${PHOTO_REV}`, minYear: 2017, maxYear: 2023 },
+  { keys: ["aston martin vantage", "vantage coupe"], imageUrl: `/cars/aston-martin-vantage-2025.jpg?v=${PHOTO_REV}`, minYear: 2024, maxYear: 2027 },
+  { keys: ["mercedes-amg gt black series", "amg gt black series", "amg black series", "mercedes amg gt black"], imageUrl: `/cars/mercedes-amg-gt-black-series.jpg?v=${PHOTO_REV}`, minYear: 2020, maxYear: 2023 },
+  { keys: ["subaru wrx sti s209", "subaru wrx sti", "wrx sti s209"], imageUrl: `/cars/subaru-wrx-sti-s209.jpg?v=${PHOTO_REV}`, minYear: 2019, maxYear: 2021 },
+  { keys: ["mazda mx-5 miata", "mx-5 miata", "miata club"], imageUrl: `/cars/mazda-mx5-miata-club.jpg?v=${PHOTO_REV}`, minYear: 2016, maxYear: 2027 },
+  { keys: ["mazda rx-7 fd", "rx-7 fd", "rx7 fd", "rx-7 spirit r"], imageUrl: `/cars/mazda-rx7-fd-spirit-r.jpg?v=${PHOTO_REV}`, minYear: 1992, maxYear: 2002 },
+  { keys: ["lexus lfa"], imageUrl: `/cars/lexus-lfa-nurburgring.jpg?v=${PHOTO_REV}`, minYear: 2010, maxYear: 2013 },
+  { keys: ["koenigsegg jesko", "jesko attack"], imageUrl: `/cars/koenigsegg-jesko-attack.jpg?v=${PHOTO_REV}`, minYear: 2021, maxYear: 2027 },
+  { keys: ["cadillac ct5-v blackwing", "ct5-v blackwing"], imageUrl: `/cars/cadillac-ct5v-blackwing.jpg?v=${PHOTO_REV}`, minYear: 2022, maxYear: 2027 },
+  { keys: ["hyundai ioniq 5 n", "ioniq 5 n"], imageUrl: `/cars/hyundai-ioniq-5-n.jpg?v=${PHOTO_REV}`, minYear: 2024, maxYear: 2027 },
+  { keys: ["acura nsx type s", "nsx type s", "acura nsx"], imageUrl: `/cars/acura-nsx-type-s.jpg?v=${PHOTO_REV}`, minYear: 2017, maxYear: 2023 },
+  { keys: ["lucid air sapphire", "air sapphire"], imageUrl: `/cars/lucid-air-sapphire.jpg?v=${PHOTO_REV}`, minYear: 2023, maxYear: 2027 },
+  { keys: ["alfa romeo giulia quadrifoglio", "giulia quadrifoglio"], imageUrl: `/cars/alfa-romeo-giulia-quadrifoglio.jpg?v=${PHOTO_REV}`, minYear: 2017, maxYear: 2026 },
+  { keys: ["bugatti chiron pur sport", "bugatti chiron", "chiron pur sport"], imageUrl: `/cars/bugatti-chiron-pur-sport.jpg?v=${PHOTO_REV}`, minYear: 2017, maxYear: 2025 },
+  { keys: ["pagani huayra r", "huayra r"], imageUrl: `/cars/pagani-huayra-r.jpg?v=${PHOTO_REV}`, minYear: 2021, maxYear: 2026 },
+];
 
 // Memory cache so repeated syncs are fast but accurate
 const liveImageCache = new Map<string, string>();
@@ -207,7 +73,7 @@ const liveImageCache = new Map<string, string>();
 app.get("/api/health", (req, res) => {
   res.json({ 
     status: "ok", 
-    provider: "Wikimedia Commons Automotive API + CarImagery Gateway",
+    provider: "Wikimedia Commons Automotive API + Verified Generation Archive",
     cachedVehicles: liveImageCache.size
   });
 });
@@ -220,10 +86,11 @@ app.post("/api/car-imagery/register", async (req, res) => {
   }
   const cleanMake = String(make).trim();
   const cleanModel = String(model).trim();
-  const searchKey = `${cleanMake} ${cleanModel}`.toLowerCase().trim();
+  const numYear = year ? parseInt(String(year), 10) : undefined;
+  const cacheKey = `${numYear || "any"}_${cleanMake}_${cleanModel}`.toLowerCase().trim();
 
   if (imageUrl && !imageUrl.includes("placeholder")) {
-    liveImageCache.set(searchKey, imageUrl);
+    liveImageCache.set(cacheKey, imageUrl);
     return res.json({
       ok: true,
       success: true,
@@ -244,53 +111,79 @@ app.post("/api/car-imagery/register", async (req, res) => {
 });
 
 /**
+ * Matches our verified local fleet photography ONLY when the requested year
+ * falls within that photo's exact model generation.
+ */
+function getVerifiedFleetImage(make: string, model: string, year?: number): string | null {
+  const full = `${make} ${model}`.toLowerCase().trim();
+  for (const entry of VERIFIED_FLEET_MEDIA) {
+    const keyMatch = entry.keys.some(k => full.includes(k));
+    if (!keyMatch) continue;
+    if (year) {
+      if (entry.minYear && year < entry.minYear) continue;
+      if (entry.maxYear && year > entry.maxYear) continue;
+    }
+    return entry.imageUrl;
+  }
+  return null;
+}
+
+/**
  * Returns authentic era-specific and generation-specific photography
- * so vehicles like the 2005 Ford GT vs 2020 Ford GT or 1994 Supra vs 2024 Supra
- * display the exact, correct generation photograph.
+ * so multi-generation vehicles (e.g. 2005 Ford GT vs 2022 Ford GT,
+ * 1994 Supra vs 2024 Supra, 1991 NSX vs 2022 NSX Type S, C4–C8 Corvette,
+ * 964–992 Porsche 911, F82 vs G82 M4, F87 vs G87 M2, S197 vs S550 vs S650 Mustang)
+ * ALWAYS display the exact generation photograph matching their model year.
  */
 function getGenerationalCarImage(make: string, model: string, year?: number): string | null {
   const m = model.toLowerCase();
   const mk = make.toLowerCase();
   const yr = year;
 
-  // Ford GT: Gen 1 (2004-2006) vs Gen 2 (2017-2022)
+  // 1. Check our 40 verified exact-generation local fleet photos first (strict year window)
+  const fleetMatch = getVerifiedFleetImage(make, model, yr);
+  if (fleetMatch) return fleetMatch;
+
+  // 2. Ford GT: Gen 1 (2004-2006) vs Gen 2 (2017-2022)
   if (mk.includes("ford") && (m === "gt" || m.includes("ford gt"))) {
     if (yr && yr <= 2007) {
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1b/2005_Ford_GT.jpg/1280px-2005_Ford_GT.jpg";
     }
-    return "/cars/ford-gt-gen2.jpg";
+    return `/cars/ford-gt-gen2.jpg?v=${PHOTO_REV}`;
   }
 
-  // Toyota Supra: A80 Mark IV (1993-2002) vs A90 GR Supra (2020-2026)
+  // 3. Toyota Supra: A80 Mark IV (1993-2002) vs A90 GR Supra (2020-2026)
   if (mk.includes("toyota") && m.includes("supra")) {
     if (yr && yr <= 2002) {
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/3/30/1994_Toyota_Supra_Turbo_front.jpg/1280px-1994_Toyota_Supra_Turbo_front.jpg";
     }
-    return "/cars/toyota-gr-supra-30.jpg";
+    return `/cars/toyota-gr-supra-30.jpg?v=${PHOTO_REV}`;
   }
 
-  // Acura / Honda NSX: Gen 1 (1990-2005) vs Gen 2 Type S (2017-2022)
+  // 4. Acura / Honda NSX: Gen 1 (1990-2005) vs Gen 2 (2017-2022)
   if ((mk.includes("acura") || mk.includes("honda")) && m.includes("nsx")) {
     if (yr && yr <= 2005) {
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/1991_Acura_NSX_in_Formula_Red.jpg/1280px-1991_Acura_NSX_in_Formula_Red.jpg";
     }
-    return "/cars/acura-nsx-type-s.jpg";
+    return `/cars/acura-nsx-type-s.jpg?v=${PHOTO_REV}`;
   }
 
-  // Acura Integra: DC2 Type R (1997-2001)
-  if ((mk.includes("acura") || mk.includes("honda")) && m.includes("integra")) {
+  // 5. Acura Integra: DC2 Type R (1997-2001)
+  if ((mk.includes("acura") || mk.includes("honda")) && m.includes("integra") && yr && yr <= 2001) {
     return "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7b/Acura_Integra_Type_R.jpg/1280px-Acura_Integra_Type_R.jpg";
   }
 
-  // Honda Civic: EK9 (1997-2000) vs Modern Type R
+  // 6. Honda Civic Type R: EK9 (1997-2000) vs FK8 (2017-2021) vs FL5 (2023+)
   if (mk.includes("honda") && m.includes("civic")) {
     if (yr && yr <= 2000) {
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a2/Honda_Civic_Type_R_%28EK9%29.jpg/1280px-Honda_Civic_Type_R_%28EK9%29.jpg";
     }
-    return "/cars/honda-civic-type-r.jpg";
+    if (yr && yr >= 2023) {
+      return `/cars/honda-civic-type-r.jpg?v=${PHOTO_REV}`;
+    }
   }
 
-  // Nissan Skyline vs R35 GT-R
+  // 7. Nissan Skyline R32 / R33 / R34
   if (mk.includes("nissan") && (m.includes("skyline") || (m.includes("gt-r") && yr && yr <= 2002))) {
     if (yr && yr <= 1994) {
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/4/44/Nissan_Skyline_GT-R_R32.jpg/1280px-Nissan_Skyline_GT-R_R32.jpg";
@@ -298,10 +191,10 @@ function getGenerationalCarImage(make: string, model: string, year?: number): st
     if (yr && yr <= 1998) {
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/4/49/Nissan_Skyline_GT-R_R33.jpg/1280px-Nissan_Skyline_GT-R_R33.jpg";
     }
-    return "/cars/nissan-skyline-gtr-r34.jpg";
+    return `/cars/nissan-skyline-gtr-r34.jpg?v=${PHOTO_REV}`;
   }
 
-  // Chevrolet Corvette: C4, C5, C6, C7, C8
+  // 8. Chevrolet Corvette: C4, C5, C6, C7, C8
   if (mk.includes("chevrolet") && (m.includes("corvette") || m.includes("z06") || m.includes("zr1") || m.includes("stingray"))) {
     if (yr && yr <= 1996) {
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/c/cd/1995_Chevrolet_Corvette_ZR-1_coupe.jpg/1280px-1995_Chevrolet_Corvette_ZR-1_coupe.jpg";
@@ -316,12 +209,12 @@ function getGenerationalCarImage(make: string, model: string, year?: number): st
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/2016_Chevrolet_Corvette_Z06_Coupe.jpg/1280px-2016_Chevrolet_Corvette_Z06_Coupe.jpg";
     }
     if (m.includes("e-ray") || m.includes("eray")) {
-      return "/cars/chevrolet-corvette-eray.jpg";
+      return `/cars/chevrolet-corvette-eray.jpg?v=${PHOTO_REV}`;
     }
-    return "/cars/corvette-z06-c8.jpg";
+    return `/cars/corvette-z06-c8.jpg?v=${PHOTO_REV}`;
   }
 
-  // Porsche 911 generations
+  // 9. Porsche 911 generations: 964, 993, 996, 997, 991, 992
   if (mk.includes("porsche") && (m === "911" || m.includes("911") || m.includes("gt3") || m.includes("turbo"))) {
     if (yr && yr <= 1994) {
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/3/38/Porsche_964_Turbo_3.6.jpg/1280px-Porsche_964_Turbo_3.6.jpg";
@@ -339,20 +232,20 @@ function getGenerationalCarImage(make: string, model: string, year?: number): st
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/1/16/Porsche_991_GT3_RS.jpg/1280px-Porsche_991_GT3_RS.jpg";
     }
     if (m.includes("turbo")) {
-      return "/cars/porsche-911-turbo-s.jpg";
+      return `/cars/porsche-911-turbo-s.jpg?v=${PHOTO_REV}`;
     }
-    return "/cars/porsche-911-gt3-rs.jpg";
+    return `/cars/porsche-911-gt3-rs.jpg?v=${PHOTO_REV}`;
   }
 
-  // BMW M2: F87 (2016-2021) vs G87 (2023-2026)
+  // 10. BMW M2: F87 (2016-2021) vs G87 (2023-2026)
   if (mk.includes("bmw") && m.includes("m2")) {
     if (yr && yr <= 2021) {
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/BMW_M2_Competition_F87.jpg/1280px-BMW_M2_Competition_F87.jpg";
     }
-    return "/cars/bmw-m2-coupe-g87.jpg";
+    return `/cars/bmw-m2-coupe-g87.jpg?v=${PHOTO_REV}`;
   }
 
-  // Ford Mustang: Foxbody (1990-1993), SN95 (1994-2004), S197 (2005-2014), S550 (2015-2023), S650 (2024-2026)
+  // 11. Ford Mustang: Foxbody, SN95, S197, S550, S650
   if (mk.includes("ford") && m.includes("mustang")) {
     if (yr && yr <= 1993) {
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/8/82/1993_Ford_Mustang_SVT_Cobra.jpg/1280px-1993_Ford_Mustang_SVT_Cobra.jpg";
@@ -364,62 +257,171 @@ function getGenerationalCarImage(make: string, model: string, year?: number): st
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/2013_Ford_Shelby_GT500.jpg/1280px-2013_Ford_Shelby_GT500.jpg";
     }
     if (m.includes("dark horse") || (yr && yr >= 2024)) {
-      return "/cars/ford-mustang-dark-horse.jpg";
+      return `/cars/ford-mustang-dark-horse.jpg?v=${PHOTO_REV}`;
     }
-    return "/cars/ford-mustang-shelby-gt500.jpg";
+    if (m.includes("gt500") || m.includes("shelby")) {
+      return `/cars/ford-mustang-shelby-gt500.jpg?v=${PHOTO_REV}`;
+    }
   }
 
-  // Dodge Viper: Gen 2 GTS (1996-2002) vs Gen 5 ACR (2015-2017)
+  // 12. Dodge Viper: Gen 2 GTS (1996-2006) vs Gen 5 ACR (2013-2017)
   if (mk.includes("dodge") && m.includes("viper")) {
     if (yr && yr <= 2006) {
       return "https://upload.wikimedia.org/wikipedia/commons/thumb/5/52/Dodge_Viper_GTS_Blue_White_Stripes.jpg/1280px-Dodge_Viper_GTS_Blue_White_Stripes.jpg";
     }
-    return "/cars/dodge-viper-acr-extreme.jpg";
+    return `/cars/dodge-viper-acr-extreme.jpg?v=${PHOTO_REV}`;
   }
 
-  // Bugatti Veyron vs Chiron
-  if (mk.includes("bugatti")) {
-    if (m.includes("veyron") || (yr && yr <= 2015)) {
-      return "https://upload.wikimedia.org/wikipedia/commons/thumb/1/14/Bugatti_Veyron_16.4_%E2%80%93_Frontansicht_%281%29%2C_5._April_2012%2C_D%C3%BCsseldorf.jpg/1280px-Bugatti_Veyron_16.4_%E2%80%93_Frontansicht_%281%29%2C_5._April_2012%2C_D%C3%BCsseldorf.jpg";
-    }
+  // 13. Halo Hypercars
+  if (mk.includes("bugatti") && (m.includes("veyron") || (yr && yr <= 2015))) {
+    return "https://upload.wikimedia.org/wikipedia/commons/thumb/1/14/Bugatti_Veyron_16.4_%E2%80%93_Frontansicht_%281%29%2C_5._April_2012%2C_D%C3%BCsseldorf.jpg/1280px-Bugatti_Veyron_16.4_%E2%80%93_Frontansicht_%281%29%2C_5._April_2012%2C_D%C3%BCsseldorf.jpg";
   }
-
-  // Carrera GT
   if (m.includes("carrera gt")) {
     return "https://upload.wikimedia.org/wikipedia/commons/thumb/6/65/Porsche_Carrera_GT_-_Goodwood_Breakfast_Club_%28July_2008%29.jpg/1280px-Porsche_Carrera_GT_-_Goodwood_Breakfast_Club_%28July_2008%29.jpg";
   }
-
-  // 918 Spyder
   if (m.includes("918")) {
     return "https://upload.wikimedia.org/wikipedia/commons/thumb/3/36/2015_Porsche_918_Spyder_Platinum_Silver_Metallic_SCD_24.jpg/1280px-2015_Porsche_918_Spyder_Platinum_Silver_Metallic_SCD_24.jpg";
   }
-
-  // LaFerrari
   if (m.includes("laferrari")) {
     return "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/LaFerrari_in_Geneva_2013.jpg/1280px-LaFerrari_in_Geneva_2013.jpg";
   }
-
-  // McLaren P1
   if (m === "p1" || m.includes("mclaren p1")) {
     return "https://upload.wikimedia.org/wikipedia/commons/thumb/1/18/McLaren_P1.jpg/1280px-McLaren_P1.jpg";
-  }
-
-  // Lexus LFA
-  if (m.includes("lfa")) {
-    return "/cars/lexus-lfa-nurburgring.jpg";
-  }
-
-  // Mazda RX-7 Spirit R
-  if (m.includes("rx-7") || m.includes("rx7")) {
-    return "/cars/mazda-rx7-fd-spirit-r.jpg";
   }
 
   return null;
 }
 
 /**
- * Fetches an authentic vehicle photo from Wikimedia Commons / Wikipedia API,
- * strictly matching vehicle year and generation.
+ * Returns chassis/generation hints and Commons categories for arbitrary YMM / AI vehicles
+ * so dynamic lookups strictly match the vehicle's exact model year & generation.
+ */
+function getGenerationHints(make: string, model: string, year?: number): {
+  genCode?: string;
+  commonsCategories: string[];
+} {
+  const mk = make.toLowerCase();
+  const m = model.toLowerCase();
+  const yr = year || 2024;
+  const commonsCategories: string[] = [];
+  let genCode: string | undefined;
+
+  if (mk.includes("bmw")) {
+    if (m.includes("m3")) {
+      if (yr <= 1991) { genCode = "E30"; commonsCategories.push("BMW E30 M3"); }
+      else if (yr <= 1999) { genCode = "E36"; commonsCategories.push("BMW E36 M3"); }
+      else if (yr <= 2006) { genCode = "E46"; commonsCategories.push("BMW E46 M3"); }
+      else if (yr <= 2013) { genCode = "E92"; commonsCategories.push("BMW E92 M3", "BMW E90 M3"); }
+      else if (yr <= 2018) { genCode = "F80"; commonsCategories.push("BMW F80 M3"); }
+      else { genCode = "G80"; commonsCategories.push("BMW G80 M3", "BMW M3 (G80)"); }
+    } else if (m.includes("m4")) {
+      if (yr <= 2020) { genCode = "F82"; commonsCategories.push("BMW F82 M4", "BMW M4 (F82)"); }
+      else { genCode = "G82"; commonsCategories.push("BMW M4 (G82)"); }
+    } else if (m.includes("m5")) {
+      if (yr <= 1995) { genCode = "E34"; commonsCategories.push("BMW E34 M5"); }
+      else if (yr <= 2003) { genCode = "E39"; commonsCategories.push("BMW E39 M5"); }
+      else if (yr <= 2010) { genCode = "E60"; commonsCategories.push("BMW E60 M5"); }
+      else if (yr <= 2016) { genCode = "F10"; commonsCategories.push("BMW F10 M5"); }
+      else if (yr <= 2023) { genCode = "F90"; commonsCategories.push("BMW F90 M5"); }
+      else { genCode = "G90"; commonsCategories.push("BMW G90 M5"); }
+    }
+  } else if (mk.includes("honda") && m.includes("civic")) {
+    if (yr >= 2017 && yr <= 2021) { genCode = "FK8"; commonsCategories.push("Honda Civic Type R (2017)", "Honda Civic Type R (2020)"); }
+    else if (yr >= 2022) { genCode = "FL5"; commonsCategories.push("Honda Civic Type R (2022)"); }
+  } else if (mk.includes("audi") && m.includes("r8")) {
+    if (yr <= 2015) { genCode = "Type 42"; commonsCategories.push("Audi R8 (Type 42)"); }
+    else { genCode = "Type 4S"; commonsCategories.push("Audi R8 (Type 4S)"); }
+  } else if (mk.includes("audi") && m.includes("rs6")) {
+    if (yr <= 2004) { genCode = "C5"; commonsCategories.push("Audi RS6 C5"); }
+    else if (yr <= 2010) { genCode = "C6"; commonsCategories.push("Audi RS6 C6"); }
+    else if (yr <= 2018) { genCode = "C7"; commonsCategories.push("Audi RS6 C7"); }
+    else { genCode = "C8"; commonsCategories.push("Audi RS6 C8"); }
+  } else if (mk.includes("nissan") && (m === "z" || m.includes("370z") || m.includes("350z"))) {
+    if (yr <= 2008) { genCode = "Z33"; commonsCategories.push("Nissan 350Z"); }
+    else if (yr <= 2020) { genCode = "Z34"; commonsCategories.push("Nissan 370Z"); }
+    else { genCode = "RZ34"; commonsCategories.push("Nissan Z (RZ34)"); }
+  } else if (mk.includes("subaru") && m.includes("wrx")) {
+    if (yr <= 2000) { genCode = "GC8"; commonsCategories.push("Subaru Impreza WRX STI (GC8)"); }
+    else if (yr <= 2007) { genCode = "GD"; commonsCategories.push("Subaru Impreza WRX STI (GD)"); }
+    else if (yr <= 2014) { genCode = "GR"; commonsCategories.push("Subaru Impreza WRX STI (GE/GH/GR/GV)"); }
+    else if (yr <= 2021) { genCode = "VA"; commonsCategories.push("Subaru WRX STI (VA)"); }
+    else { genCode = "VB"; commonsCategories.push("Subaru WRX (VB)"); }
+  } else if (mk.includes("mazda") && m.includes("mx-5")) {
+    if (yr <= 1997) { genCode = "NA"; commonsCategories.push("Mazda MX-5 (NA)"); }
+    else if (yr <= 2005) { genCode = "NB"; commonsCategories.push("Mazda MX-5 (NB)"); }
+    else if (yr <= 2015) { genCode = "NC"; commonsCategories.push("Mazda MX-5 (NC)"); }
+    else { genCode = "ND"; commonsCategories.push("Mazda MX-5 (ND)"); }
+  } else if (mk.includes("ferrari") && m.includes("f40")) {
+    commonsCategories.push("Ferrari F40");
+  } else if (mk.includes("ferrari") && m.includes("enzo")) {
+    commonsCategories.push("Ferrari Enzo");
+  } else if (mk.includes("mclaren") && m.includes("f1")) {
+    commonsCategories.push("McLaren F1");
+  }
+
+  // Always add year-qualified category candidate first for non-generic lookups
+  if (year) {
+    commonsCategories.push(`${year} ${make} ${model}`);
+  }
+
+  return { genCode, commonsCategories };
+}
+
+/**
+ * Scores a Wikimedia Commons file title against the requested make, model, year, and generation code
+ * so older-generation photos or mismatched years are rejected.
+ */
+function scoreCommonsCandidate(
+  title: string,
+  make: string,
+  model: string,
+  numYear?: number,
+  genCode?: string
+): number {
+  const lower = title.toLowerCase();
+  if (/\.(svg|webp|ogg|opus|webm|mp4|pdf|tif|tiff)$/i.test(lower)) return -1000;
+  if (/interior|cockpit|dashboard|seat|wheel|rim|badge|logo|emblem|engine|motor|rear|back|tail|taillight|headlight|chassis|cutaway|crash|wreck/i.test(lower)) {
+    return -200;
+  }
+
+  let score = 0;
+  const makeTok = make.toLowerCase().split(/\s+/)[0];
+  if (makeTok && lower.includes(makeTok)) score += 10;
+
+  const modelTokens = model.toLowerCase().split(/\s+/).filter(t => t.length >= 2);
+  for (const tok of modelTokens) {
+    if (lower.includes(tok)) score += 8;
+  }
+
+  if (genCode && lower.includes(genCode.toLowerCase())) {
+    score += 35;
+  }
+
+  // Extract 4-digit model years mentioned in the filename (ignore event/capture dates like 2024-06-15 when judging model year if an earlier model year precedes the make)
+  if (numYear) {
+    const leadingYearMatch = title.match(/^File:\s*(19\d{2}|20\d{2})\b/i);
+    const anyYears = [...title.matchAll(/\b(19[6-9]\d|20[0-2]\d)\b/g)].map(m => parseInt(m[1], 10));
+    if (leadingYearMatch) {
+      const fileYear = parseInt(leadingYearMatch[1], 10);
+      const diff = Math.abs(fileYear - numYear);
+      if (diff === 0) score += 45;
+      else if (diff <= 2) score += 25;
+      else if (diff <= 4) score += 5;
+      else score -= 90; // Strong rejection for older/newer generation year mismatch!
+    } else if (anyYears.length > 0) {
+      const bestDiff = Math.min(...anyYears.map(y => Math.abs(y - numYear)));
+      if (bestDiff <= 2) score += 20;
+      else if (bestDiff > 6 && anyYears.every(y => y < numYear - 5)) score -= 60;
+    }
+  }
+
+  if (/front|3\/4|quarter|cropped/i.test(lower)) score += 8;
+  return score;
+}
+
+/**
+ * Fetches an authentic vehicle photo from our verified local generation archive
+ * or Wikimedia Commons API, strictly matching vehicle year and generation.
  */
 async function resolveRealCarImage(make: string, model: string, year?: number | string): Promise<{
   imageUrl: string;
@@ -429,48 +431,108 @@ async function resolveRealCarImage(make: string, model: string, year?: number | 
   const cleanMake = (make || "").trim();
   const cleanModel = (model || "").trim();
   const numYear = year ? parseInt(String(year), 10) : undefined;
-  const searchKey = `${cleanMake} ${cleanModel}`.toLowerCase().trim();
-  const cacheKey = `${numYear || 'any'}_${cleanMake}_${cleanModel}`.toLowerCase().trim();
+  const cacheKey = `${numYear || "any"}_${cleanMake}_${cleanModel}`.toLowerCase().trim();
   const fullSearchTerm = numYear ? `${numYear} ${cleanMake} ${cleanModel}` : `${cleanMake} ${cleanModel}`;
 
   if (liveImageCache.has(cacheKey)) {
     return {
       imageUrl: liveImageCache.get(cacheKey)!,
-      source: "Wikimedia Automotive Commons (Verified)",
+      source: "Verified Generation Archive (Cached)",
       searchTerm: fullSearchTerm,
     };
   }
 
-  // 1. Check generation-specific archive first for authentic historical accuracy
+  // 1. Strict generational & verified fleet match (exact model-year window)
   const genImage = getGenerationalCarImage(cleanMake, cleanModel, numYear);
   if (genImage) {
     liveImageCache.set(cacheKey, genImage);
     return {
       imageUrl: genImage,
-      source: "Authentic Generational Photography Archive",
+      source: "Verified Model-Year Photography Archive",
       searchTerm: fullSearchTerm,
     };
   }
 
-  // 2. Try Wikimedia Commons / Wikipedia Search API for exact car photography
+  const { genCode, commonsCategories } = getGenerationHints(cleanMake, cleanModel, numYear);
+
+  // 2. Indexed Wikimedia Commons Category lookup (strictly scoped to exact generation/year)
+  for (const cat of commonsCategories) {
+    try {
+      const catUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=Category:${encodeURIComponent(
+        cat
+      )}&gcmtype=file&gcmlimit=20&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1200&format=json&origin=*`;
+      const catRes = await fetch(catUrl, { headers: { "User-Agent": WIKI_UA } });
+      if (catRes.ok) {
+        const catData: any = await catRes.json();
+        const pages = Object.values(catData?.query?.pages || {}) as any[];
+        const ranked = pages
+          .map(p => {
+            const info = p?.imageinfo?.[0];
+            if (!info || !/image\/jpeg/i.test(info.mime || "")) return null;
+            if ((info.width || 0) < 700 || (info.width || 0) <= (info.height || 0)) return null;
+            const score = scoreCommonsCandidate(p.title || "", cleanMake, cleanModel, numYear, genCode);
+            return { url: info.thumburl || info.url, score };
+          })
+          .filter((c): c is { url: string; score: number } => Boolean(c && c.score > 0))
+          .sort((a, b) => b.score - a.score);
+
+        if (ranked[0]?.url) {
+          liveImageCache.set(cacheKey, ranked[0].url);
+          return {
+            imageUrl: ranked[0].url,
+            source: "Wikimedia Commons Generation Category",
+            searchTerm: fullSearchTerm,
+          };
+        }
+      }
+    } catch {
+      // Try next category
+    }
+  }
+
+  // 3. Direct Wikimedia Commons file search with exact year & generation code + mismatch scoring
   try {
-    let wikiQuery = numYear ? `${numYear} ${cleanMake} ${cleanModel}` : `${cleanMake} ${cleanModel}`;
-    for (const [key, title] of Object.entries(EXACT_MODEL_WIKI_TITLES)) {
-      if (`${cleanMake} ${cleanModel}`.toLowerCase().includes(key)) {
-        wikiQuery = title.replace(/_/g, " ");
-        break;
+    const queryStr = [numYear || "", cleanMake, cleanModel, genCode || ""].filter(Boolean).join(" ");
+    const commonsUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+      queryStr
+    )}&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1200&format=json&origin=*`;
+
+    const commonsRes = await fetch(commonsUrl, { headers: { "User-Agent": WIKI_UA } });
+    if (commonsRes.ok) {
+      const commonsData: any = await commonsRes.json();
+      const pages = Object.values(commonsData?.query?.pages || {}) as any[];
+      const ranked = pages
+        .map(p => {
+          const info = p?.imageinfo?.[0];
+          if (!info || !/image\/jpeg/i.test(info.mime || "")) return null;
+          if ((info.width || 0) < 700 || (info.width || 0) <= (info.height || 0)) return null;
+          const score = scoreCommonsCandidate(p.title || "", cleanMake, cleanModel, numYear, genCode);
+          return { url: info.thumburl || info.url, score };
+        })
+        .filter((c): c is { url: string; score: number } => Boolean(c && c.score >= 15))
+        .sort((a, b) => b.score - a.score);
+
+      if (ranked[0]?.url) {
+        liveImageCache.set(cacheKey, ranked[0].url);
+        return {
+          imageUrl: ranked[0].url,
+          source: "Wikimedia Commons Year-Matched Search",
+          searchTerm: fullSearchTerm,
+        };
       }
     }
+  } catch (err) {
+    console.error("Commons search error:", err);
+  }
 
-    // Query Wikipedia API for page images
+  // 4. Wikipedia generation-qualified fallback (NEVER strips the model year into a generic multi-decade article)
+  try {
+    const wikiQuery = [numYear || "", cleanMake, cleanModel, genCode || ""].filter(Boolean).join(" ");
     const wikiApiUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
-      wikiQuery + " car"
+      wikiQuery
     )}&gsrlimit=3&prop=pageimages&piprop=thumbnail|original&pithumbsize=1200&format=json&origin=*`;
 
-    const wikiRes = await fetch(wikiApiUrl, {
-      headers: { "User-Agent": "ApexCompareAutomotiveApp/1.0 (https://example.com)" }
-    });
-
+    const wikiRes = await fetch(wikiApiUrl, { headers: { "User-Agent": WIKI_UA } });
     if (wikiRes.ok) {
       const wikiData: any = await wikiRes.json();
       const pages = wikiData?.query?.pages;
@@ -484,7 +546,7 @@ async function resolveRealCarImage(make: string, model: string, year?: number | 
             liveImageCache.set(cacheKey, img);
             return {
               imageUrl: img,
-              source: "Wikimedia Commons Automotive API",
+              source: "Wikipedia Automotive Reference",
               searchTerm: fullSearchTerm,
             };
           }
@@ -492,90 +554,13 @@ async function resolveRealCarImage(make: string, model: string, year?: number | 
       }
     }
   } catch (err) {
-    console.error("Wikimedia lookup error:", err);
+    console.error("Wikipedia fallback error:", err);
   }
 
-  // 3. Fallback: Direct Wikimedia Commons file search for specific trims
-  try {
-    const commonsUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=filetype:bitmap+${encodeURIComponent(
-      `${numYear ? numYear + ' ' : ''}${cleanMake} ${cleanModel}`
-    )}&gsrnamespace=6&gsrlimit=1&prop=imageinfo&iiprop=url&iiurlwidth=1200&format=json&origin=*`;
-
-    const commonsRes = await fetch(commonsUrl, {
-      headers: { "User-Agent": "ApexCompareAutomotiveApp/1.0" }
-    });
-
-    if (commonsRes.ok) {
-      const commonsData: any = await commonsRes.json();
-      const pages = commonsData?.query?.pages;
-      if (pages) {
-        const firstPage: any = Object.values(pages)[0];
-        const imgUrl = firstPage?.imageinfo?.[0]?.thumburl || firstPage?.imageinfo?.[0]?.url;
-        if (imgUrl) {
-          liveImageCache.set(cacheKey, imgUrl);
-          return {
-            imageUrl: imgUrl,
-            source: "Wikimedia Commons File Repository",
-            searchTerm: fullSearchTerm,
-          };
-        }
-      }
-    }
-  } catch (err) {
-    console.error("Commons fallback error:", err);
-  }
-
-  // 3. Secondary Attempt: Legacy CarImagery XML Endpoint (with 2.5s timeout & poison filter)
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2500);
-    const ciRes = await fetch(
-      `http://www.carimagery.com/api.asmx/GetImageUrl?searchTerm=${encodeURIComponent(
-        `${cleanMake}${cleanModel}`
-      )}`,
-      { signal: controller.signal }
-    );
-    clearTimeout(timeout);
-
-    if (ciRes.ok) {
-      const xmlText = await ciRes.text();
-      const match = xmlText.match(/<string[^>]*>(https?:\/\/[^<]+)<\/string>/i);
-      const rawUrl = match?.[1]?.trim();
-
-      // Reject dead regcheck / placeholder links
-      if (
-        rawUrl &&
-        !rawUrl.includes("regcheck.org.uk") &&
-        !rawUrl.includes("no-image") &&
-        !rawUrl.includes("placeholder")
-      ) {
-        liveImageCache.set(cacheKey, rawUrl);
-        return {
-          imageUrl: rawUrl,
-          source: "CarImagery.com XML API",
-          searchTerm: fullSearchTerm,
-        };
-      }
-    }
-  } catch {
-    // Ignore CarImagery timeout
-  }
-
-  // Check verified local fleet image if available (only for modern years or when generational matcher didn't catch)
-  const matchEntry = Object.entries(VERIFIED_CAR_IMAGE_MAP).find(([key]) => searchKey.includes(key.toLowerCase()));
-  if (matchEntry && (!numYear || numYear >= 2018)) {
-    liveImageCache.set(cacheKey, matchEntry[1]);
-    return {
-      imageUrl: matchEntry[1],
-      source: "Verified Fleet Media",
-      searchTerm: fullSearchTerm,
-    };
-  }
-
-  // 4. Final safe fallback if offline
+  // 5. Final safe fallback if offline
   return {
     imageUrl: `https://placehold.co/1200x700/18181b/ef4444?text=${encodeURIComponent(
-      `${cleanMake} ${cleanModel}`
+      `${numYear ? numYear + " " : ""}${cleanMake} ${cleanModel}`
     )}`,
     source: "Generated Spec Card",
     searchTerm: fullSearchTerm,
@@ -598,10 +583,12 @@ app.get(["/api/car-imagery", "/api/carimagery"], async (req, res) => {
   const model = String(req.query.model || "");
   const year = String(req.query.year || "");
   const searchTerm = String(req.query.searchTerm || `${make} ${model}`).trim();
+  const numYear = year ? parseInt(year, 10) : undefined;
 
   if (req.query.forceRefresh === "true" || req.query.force === "true") {
-    const cleanKey = `${make} ${model}`.toLowerCase().trim();
-    liveImageCache.delete(cleanKey);
+    const exactCacheKey = `${numYear || "any"}_${make}_${model}`.toLowerCase().trim();
+    liveImageCache.delete(exactCacheKey);
+    liveImageCache.delete(`any_${make}_${model}`.toLowerCase().trim());
     liveImageCache.delete(searchTerm.toLowerCase());
   }
 
@@ -794,7 +781,7 @@ You MUST output a valid JSON object with the following fields:
 - year: number (Model year, e.g. 2024)
 - trim: string (Specific trim/package, e.g. "Rallye Design Package")
 - category: one of ["Supercar", "Sports Car", "Hypercar", "Muscle", "Performance Sedan", "Hot Hatch", "Electric/EV", "Track Special"]
-- price: number (MSRP in USD)
+- price: number (realistic current 2025/2026 market AVERAGE transaction price in USD — use the typical median secondary/street market price, NOT peak auction records or highest dealer-markup asking prices)
 - hp: number (Brake Horsepower / HP)
 - torque: number (Peak torque in lb-ft)
 - maxSpeed: number (Top speed in mph)
